@@ -11,7 +11,9 @@ final class BIL_WP_Plugin {
 
     public function boot(): void {
         require_once BIL_WP_DIR . 'includes/install.php';
+        require_once BIL_WP_DIR . 'includes/tickets.php';
 
         bil_wp_register_installer();
+        bil_wp_register_ticket_hooks();
     }
 }

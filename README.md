@@ -8,6 +8,7 @@ Felles WordPress-plugin for Bjørnevatn Idrettslag.
 - PDF + QR-kode
 - Kampimport-integrasjon
 - WooCommerce-integrasjon
+- Privat billettregister (CPT) for genererte billetter
 
 ## Installation
 Når WooCommerce er aktivt vil pluginen auto-opprette produktene med SKU-ene `BIL-SEASON` og `BIL-MATCH` om de mangler, og lagrer ID-ene som plugin-opsjoner.
