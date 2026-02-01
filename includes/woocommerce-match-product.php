@@ -15,6 +15,7 @@ function bil_wp_register_wc_match_product_hooks(): void {
     add_filter('woocommerce_add_cart_item_data', 'bil_wp_wc_match_add_cart_item_data', 10, 2);
     add_filter('woocommerce_get_item_data', 'bil_wp_wc_match_render_cart_item_data', 10, 2);
     add_action('woocommerce_checkout_create_order_line_item', 'bil_wp_wc_match_add_order_item_meta', 10, 4);
+    add_action('woocommerce_checkout_process', 'bil_wp_wc_match_validate_active_matches');
 }
 
 function bil_wp_wc_match_get_product_id(): int {
@@ -35,57 +36,23 @@ function bil_wp_wc_match_get_product_id(): int {
 }
 
 function bil_wp_wc_match_get_available_matches(): array {
-    if (!post_type_exists(BIL_CPT_MATCH_SALE)) {
-        return [];
-    }
-
-    $now = bil_wp_wc_match_get_current_time_string();
-
-    $posts = get_posts([
-        'post_type' => BIL_CPT_MATCH_SALE,
-        'posts_per_page' => -1,
-        'post_status' => 'publish',
-        'orderby' => 'meta_value',
-        'meta_key' => BIL_META_MS_TIME,
-        'meta_type' => 'DATETIME',
-        'order' => 'ASC',
-        'fields' => 'ids',
-        'meta_query' => [
-            'relation' => 'AND',
-            [
-                'relation' => 'OR',
-                [
-                    'key' => BIL_META_MS_ACTIVE,
-                    'value' => '1',
-                    'compare' => '=',
-                ],
-                [
-                    'key' => 'billettsalg_aktiv',
-                    'value' => '1',
-                    'compare' => '=',
-                ],
-            ],
-            [
-                'key' => BIL_META_MS_TIME,
-                'value' => $now,
-                'compare' => '>',
-                'type' => 'DATETIME',
-            ],
-        ],
-    ]);
-
+    $posts = bil_wp_get_active_match_sales();
     if (!$posts) {
         return [];
     }
 
     $matches = [];
-    foreach ($posts as $post_id) {
+    foreach ($posts as $post) {
+        if (!$post instanceof WP_Post) {
+            continue;
+        }
+
         $matches[] = [
-            'id' => (int) $post_id,
-            'time' => get_post_meta($post_id, BIL_META_MS_TIME, true),
-            'place' => get_post_meta($post_id, BIL_META_MS_PLACE, true),
-            'home' => get_post_meta($post_id, BIL_META_MS_HOME, true),
-            'away' => get_post_meta($post_id, BIL_META_MS_AWAY, true),
+            'id' => (int) $post->ID,
+            'time' => get_post_meta($post->ID, BIL_META_MS_TIME, true),
+            'place' => get_post_meta($post->ID, BIL_META_MS_PLACE, true),
+            'home' => get_post_meta($post->ID, BIL_META_MS_HOME, true),
+            'away' => get_post_meta($post->ID, BIL_META_MS_AWAY, true),
         ];
     }
 
@@ -103,21 +70,17 @@ function bil_wp_wc_match_format_label(int $match_id): string {
         $match_name = (string) get_the_title($match_id);
     }
 
-    $label_parts = [];
-    if ($match_name !== '') {
-        $label_parts[] = $match_name;
-    }
-
     $formatted_time = bil_wp_wc_match_format_time($time);
+    $label = $match_name !== '' ? $match_name : '';
     if ($formatted_time !== '') {
-        $label_parts[] = $formatted_time;
+        $label = $label !== '' ? $label . ' (' . $formatted_time . ')' : $formatted_time;
     }
 
     if ($place !== '') {
-        $label_parts[] = $place;
+        $label = $label !== '' ? $label . ' – ' . $place : $place;
     }
 
-    return implode(' • ', $label_parts);
+    return $label;
 }
 
 function bil_wp_wc_match_is_valid_match(int $match_id): bool {
@@ -126,17 +89,7 @@ function bil_wp_wc_match_is_valid_match(int $match_id): bool {
         return false;
     }
 
-    if (!bil_wp_is_sales_active($match_id)) {
-        return false;
-    }
-
-    $time = (string) get_post_meta($match_id, BIL_META_MS_TIME, true);
-    $match_timestamp = bil_wp_wc_match_parse_time($time);
-    if ($match_timestamp === null) {
-        return false;
-    }
-
-    return $match_timestamp > current_time('timestamp');
+    return bil_wp_is_sales_active($match_id);
 }
 
 function bil_wp_wc_match_render_dropdown(): void {
@@ -162,8 +115,8 @@ function bil_wp_wc_match_render_dropdown(): void {
     }
 
     echo '<div class="bil-wp-match-picker">';
-    echo '<label for="bil_match_sale_id">Velg kamp</label>';
-    echo '<select name="bil_match_sale_id" id="bil_match_sale_id" required>';
+    echo '<label for="bil_billettsalg_kamp_id">Velg kamp</label>';
+    echo '<select name="bil_billettsalg_kamp_id" id="bil_billettsalg_kamp_id" required>';
     echo '<option value="">Velg kamp</option>';
 
     foreach ($matches as $match) {
@@ -241,9 +194,9 @@ function bil_wp_wc_match_validate_selection(bool $passed, int $product_id): bool
         return $passed;
     }
 
-    $match_id = isset($_POST['bil_match_sale_id']) ? absint($_POST['bil_match_sale_id']) : 0;
+    $match_id = isset($_POST['bil_billettsalg_kamp_id']) ? absint($_POST['bil_billettsalg_kamp_id']) : 0;
     if (!$match_id) {
-        wc_add_notice('Velg en kamp før du legger billetten i handlekurven.', 'error');
+        wc_add_notice('Du må velge en kamp.', 'error');
         return false;
     }
 
@@ -287,7 +240,7 @@ function bil_wp_wc_match_add_cart_item_data(array $cart_item_data, int $product_
         return $cart_item_data;
     }
 
-    $match_id = isset($_POST['bil_match_sale_id']) ? absint($_POST['bil_match_sale_id']) : 0;
+    $match_id = isset($_POST['bil_billettsalg_kamp_id']) ? absint($_POST['bil_billettsalg_kamp_id']) : 0;
     if (!$match_id) {
         return $cart_item_data;
     }
@@ -298,20 +251,24 @@ function bil_wp_wc_match_add_cart_item_data(array $cart_item_data, int $product_
     }
 
     $attendee_names = bil_wp_wc_match_collect_attendee_names_from_post($quantity);
+    $match_key = (string) get_post_meta($match_id, BIL_META_MS_MATCH_KEY, true);
 
-    $cart_item_data['bil_match_sale_id'] = $match_id;
+    $cart_item_data['bil_billettsalg_kamp_id'] = $match_id;
+    if ($match_key !== '') {
+        $cart_item_data['bil_match_key'] = $match_key;
+    }
     $cart_item_data['billett_navn_array'] = $attendee_names;
-    $cart_item_data['unique_key'] = md5($match_id . '-' . wp_json_encode($attendee_names) . '-' . wp_rand());
+    $cart_item_data['unique_key'] = md5($match_id . '-' . $match_key . '-' . wp_json_encode($attendee_names) . '-' . wp_rand());
 
     return $cart_item_data;
 }
 
 function bil_wp_wc_match_render_cart_item_data(array $item_data, array $cart_item): array {
-    if (empty($cart_item['bil_match_sale_id'])) {
+    if (empty($cart_item['bil_billettsalg_kamp_id'])) {
         return $item_data;
     }
 
-    $match_id = (int) $cart_item['bil_match_sale_id'];
+    $match_id = (int) $cart_item['bil_billettsalg_kamp_id'];
     $label = bil_wp_wc_match_format_label($match_id);
     if ($label === '') {
         return $item_data;
@@ -340,15 +297,19 @@ function bil_wp_wc_match_render_cart_item_data(array $item_data, array $cart_ite
 }
 
 function bil_wp_wc_match_add_order_item_meta(WC_Order_Item_Product $item, string $cart_item_key, array $values, WC_Order $order): void {
-    if (empty($values['bil_match_sale_id'])) {
+    if (empty($values['bil_billettsalg_kamp_id'])) {
         return;
     }
 
-    $match_id = (int) $values['bil_match_sale_id'];
+    $match_id = (int) $values['bil_billettsalg_kamp_id'];
     $label = bil_wp_wc_match_format_label($match_id);
 
     $item->add_meta_data('billettsalg_kamp_id', $match_id, true);
+    if (!empty($values['bil_match_key'])) {
+        $item->add_meta_data('bil_match_key', $values['bil_match_key'], true);
+    }
     if ($label !== '') {
+        $item->add_meta_data('bil_match_label', $label, true);
         $item->add_meta_data('Kamp', $label, true);
     }
 
@@ -405,4 +366,32 @@ function bil_wp_wc_match_format_time(string $time): string {
     }
 
     return wp_date('d.m.Y H:i', $timestamp, wp_timezone());
+}
+
+function bil_wp_wc_match_validate_active_matches(): void {
+    $target_product_id = bil_wp_wc_match_get_product_id();
+    if (!$target_product_id || !function_exists('WC')) {
+        return;
+    }
+
+    $cart = WC()->cart;
+    if (!$cart) {
+        return;
+    }
+
+    foreach ($cart->get_cart() as $cart_item) {
+        if (empty($cart_item['product_id']) || (int) $cart_item['product_id'] !== $target_product_id) {
+            continue;
+        }
+
+        if (empty($cart_item['bil_billettsalg_kamp_id'])) {
+            continue;
+        }
+
+        $match_id = (int) $cart_item['bil_billettsalg_kamp_id'];
+        if (!$match_id || !bil_wp_is_sales_active($match_id)) {
+            wc_add_notice('Valgt kamp er ikke lenger tilgjengelig. Fjern varen og velg på nytt.', 'error');
+            return;
+        }
+    }
 }
