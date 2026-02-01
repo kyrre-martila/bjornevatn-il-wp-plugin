@@ -31,3 +31,8 @@ Alle funksjoner i pluginen ligger under administrasjonsmenyen **Bjørnevatn IL**
 
 ## PDF-billetter
 PDF kan genereres manuelt på billett-innlegget i admin via knappene **Generer PDF** eller **Regenerer PDF**. Når PDF er tilgjengelig kan du åpne den direkte med **Åpne billett (PDF)**. Krever DomPDF som ligger i `/lib` (allerede inkludert i repo). 
+
+## QR-koder og scanning
+Hver billett kan få en QR-kode basert på `unik_kode`. QR-koden genereres manuelt i billettens adminvisning med knappene **Generer QR** eller **Regenerer QR**, og lagres som vedlegg i `wp_upload_dir()/billetter/qr/` med filnavn `{unik_kode}.png`.
+
+Under administrasjonsmenyen **Bjørnevatn IL** ligger siden **Scan billetter**. Den er mobilvennlig og bruker kameraet til å skanne QR-koder. Skanninger valideres mot billettregisteret og logger antall skanninger samt tidspunkt og bruker for første og siste skann. Ved behov kan en administrator godkjenne allerede skannede billetter via en «Godkjenn likevel»-knapp.
