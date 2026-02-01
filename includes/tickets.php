@@ -7,6 +7,7 @@ function bil_wp_register_ticket_hooks(): void {
     add_action('init', 'bil_wp_register_ticket_cpt');
     add_action('add_meta_boxes', 'bil_wp_register_ticket_metabox');
     add_action('save_post_' . BIL_CPT_TICKET, 'bil_wp_save_ticket_meta');
+    add_action('admin_notices', 'bil_wp_ticket_admin_notice');
 }
 
 function bil_wp_register_ticket_cpt(): void {
@@ -103,6 +104,7 @@ function bil_wp_render_ticket_metabox(WP_Post $post): void {
     echo '</tr>';
     bil_wp_ticket_render_text_row('kamp_label', 'Kamp', $match_label, true);
     bil_wp_ticket_render_number_row('pdf_attachment_id', 'PDF attachment ID', $pdf_attachment_id, true, $pdf_url);
+    bil_wp_ticket_render_pdf_actions($post->ID, $pdf_url !== '');
 
     echo '</tbody>';
     echo '</table>';
@@ -139,6 +141,72 @@ function bil_wp_ticket_render_number_row(string $name, string $label, string $va
 
     echo '</td>';
     echo '</tr>';
+}
+
+function bil_wp_ticket_render_pdf_actions(int $post_id, bool $has_pdf): void {
+    $action_url = wp_nonce_url(
+        add_query_arg(
+            [
+                'action' => 'bil_wp_generate_ticket_pdf',
+                'ticket_id' => $post_id,
+            ],
+            admin_url('admin-post.php')
+        ),
+        'bil_wp_generate_ticket_pdf',
+        'bil_wp_pdf_nonce'
+    );
+
+    echo '<tr>';
+    echo '<th scope="row">PDF</th>';
+    echo '<td>';
+
+    if ($has_pdf) {
+        $pdf_attachment_id = bil_wp_ticket_get_meta($post_id, BIL_META_PDF_ATTACHMENT_ID);
+        $pdf_url = bil_wp_ticket_get_pdf_url($pdf_attachment_id);
+        if ($pdf_url) {
+            printf(
+                '<a class="button" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a> ',
+                esc_url($pdf_url),
+                esc_html__('Åpne billett (PDF)', 'bjornevatn-il')
+            );
+        }
+
+        printf(
+            '<a class="button" href="%1$s">%2$s</a>',
+            esc_url($action_url),
+            esc_html__('Regenerer PDF', 'bjornevatn-il')
+        );
+    } else {
+        printf(
+            '<a class="button button-primary" href="%1$s">%2$s</a>',
+            esc_url($action_url),
+            esc_html__('Generer PDF', 'bjornevatn-il')
+        );
+    }
+
+    echo '</td>';
+    echo '</tr>';
+}
+
+function bil_wp_ticket_admin_notice(): void {
+    if (!isset($_GET['bil_pdf'])) {
+        return;
+    }
+
+    $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+    if (!$screen || $screen->post_type !== BIL_CPT_TICKET) {
+        return;
+    }
+
+    $status = sanitize_text_field(wp_unslash($_GET['bil_pdf']));
+    if ($status === 'success') {
+        echo '<div class="notice notice-success is-dismissible"><p>PDF generert.</p></div>';
+        return;
+    }
+
+    if ($status === 'error') {
+        echo '<div class="notice notice-error"><p>Kunne ikke generere PDF. Kontroller at DomPDF er tilgjengelig og at billetten har påkrevde data.</p></div>';
+    }
 }
 
 function bil_wp_ticket_get_meta(int $post_id, string $key): string {
