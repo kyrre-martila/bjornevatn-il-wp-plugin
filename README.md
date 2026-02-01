@@ -13,7 +13,7 @@ Felles WordPress-plugin for Bjørnevatn Idrettslag.
 ## Installation
 Når WooCommerce er aktivt vil pluginen auto-opprette produktene med SKU-ene `BIL-SEASON` og `BIL-MATCH` om de mangler, og lagrer ID-ene som plugin-opsjoner.
 
-Kampbilletten (SKU `BIL-MATCH`) viser en kampvelger og lagrer valgt `billettsalg_kamp_id` på ordrelinjene.
+Kampbilletten (SKU `BIL-MATCH`) viser en kampvelger, krever navn per billett basert på antall, og lagrer valgt `billettsalg_kamp_id` samt deltakerlisten på ordrelinjene under meta-feltet `Navn på eier`.
 Når en ordre med Kampbillett markeres som fullført, opprettes det billetter i CPT-en `billett` per deltaker.
 
 ## Mål

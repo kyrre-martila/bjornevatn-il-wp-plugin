@@ -9,7 +9,9 @@ function bil_wp_register_wc_match_product_hooks(): void {
     }
 
     add_action('woocommerce_before_add_to_cart_button', 'bil_wp_wc_match_render_dropdown');
+    add_action('woocommerce_before_add_to_cart_button', 'bil_wp_wc_match_render_attendee_fields', 20);
     add_filter('woocommerce_add_to_cart_validation', 'bil_wp_wc_match_validate_selection', 10, 2);
+    add_filter('woocommerce_add_to_cart_validation', 'bil_wp_wc_match_validate_attendee_names', 20, 2);
     add_filter('woocommerce_add_cart_item_data', 'bil_wp_wc_match_add_cart_item_data', 10, 2);
     add_filter('woocommerce_get_item_data', 'bil_wp_wc_match_render_cart_item_data', 10, 2);
     add_action('woocommerce_checkout_create_order_line_item', 'bil_wp_wc_match_add_order_item_meta', 10, 4);
@@ -170,6 +172,61 @@ function bil_wp_wc_match_render_dropdown(): void {
     echo '</div>';
 }
 
+function bil_wp_wc_match_render_attendee_fields(): void {
+    if (!is_product()) {
+        return;
+    }
+
+    global $product;
+    if (!$product instanceof WC_Product) {
+        return;
+    }
+
+    $target_product_id = bil_wp_wc_match_get_product_id();
+    if (!$target_product_id || $product->get_id() !== $target_product_id) {
+        return;
+    }
+
+    echo '<div class="bil-wp-match-attendee-fields">';
+    echo '<label>Navn på billettene</label>';
+    echo '<div id="bil-wp-attendee-fields"></div>';
+    echo '</div>';
+
+    echo '<script>';
+    echo '(function(){';
+    echo 'var form=document.querySelector("form.cart");';
+    echo 'if(!form){return;}';
+    echo 'var qtyInput=form.querySelector("input.qty");';
+    echo 'var wrapper=document.getElementById("bil-wp-attendee-fields");';
+    echo 'if(!qtyInput||!wrapper){return;}';
+    echo 'function renderNavnefelt(qty){';
+    echo 'qty=parseInt(qty,10);';
+    echo 'if(!qty||qty<1){qty=1;}';
+    echo 'wrapper.innerHTML="";';
+    echo 'for(var i=1;i<=qty;i++){';
+    echo 'var row=document.createElement("p");';
+    echo 'row.className="form-row form-row-wide";';
+    echo 'var label=document.createElement("label");';
+    echo 'label.setAttribute("for","billett_navn_"+i);';
+    echo 'label.textContent="Navn "+i;';
+    echo 'var input=document.createElement("input");';
+    echo 'input.type="text";';
+    echo 'input.id="billett_navn_"+i;';
+    echo 'input.name="billett_navn_"+i;';
+    echo 'input.required=true;';
+    echo 'input.className="input-text";';
+    echo 'row.appendChild(label);';
+    echo 'row.appendChild(input);';
+    echo 'wrapper.appendChild(row);';
+    echo '}';
+    echo '}';
+    echo 'renderNavnefelt(qtyInput.value);';
+    echo 'qtyInput.addEventListener("change",function(){renderNavnefelt(this.value);});';
+    echo 'qtyInput.addEventListener("input",function(){renderNavnefelt(this.value);});';
+    echo '})();';
+    echo '</script>';
+}
+
 function bil_wp_wc_match_validate_selection(bool $passed, int $product_id): bool {
     $target_product_id = bil_wp_wc_match_get_product_id();
     if (!$target_product_id || $product_id !== $target_product_id) {
@@ -190,6 +247,32 @@ function bil_wp_wc_match_validate_selection(bool $passed, int $product_id): bool
     return $passed;
 }
 
+function bil_wp_wc_match_validate_attendee_names(bool $passed, int $product_id): bool {
+    if (!$passed) {
+        return false;
+    }
+
+    $target_product_id = bil_wp_wc_match_get_product_id();
+    if (!$target_product_id || $product_id !== $target_product_id) {
+        return $passed;
+    }
+
+    $quantity = isset($_POST['quantity']) ? absint($_POST['quantity']) : 1;
+    if ($quantity < 1) {
+        $quantity = 1;
+    }
+
+    $names = bil_wp_wc_match_collect_attendee_names_from_post($quantity);
+    for ($index = 1; $index <= $quantity; $index++) {
+        if (!isset($names[$index - 1]) || $names[$index - 1] === '') {
+            wc_add_notice(sprintf('Du må fylle inn navn for billett %d.', $index), 'error');
+            return false;
+        }
+    }
+
+    return $passed;
+}
+
 function bil_wp_wc_match_add_cart_item_data(array $cart_item_data, int $product_id): array {
     $target_product_id = bil_wp_wc_match_get_product_id();
     if (!$target_product_id || $product_id !== $target_product_id) {
@@ -201,8 +284,16 @@ function bil_wp_wc_match_add_cart_item_data(array $cart_item_data, int $product_
         return $cart_item_data;
     }
 
+    $quantity = isset($_POST['quantity']) ? absint($_POST['quantity']) : 1;
+    if ($quantity < 1) {
+        $quantity = 1;
+    }
+
+    $attendee_names = bil_wp_wc_match_collect_attendee_names_from_post($quantity);
+
     $cart_item_data['bil_match_sale_id'] = $match_id;
-    $cart_item_data['unique_key'] = md5($match_id . '-' . wp_rand());
+    $cart_item_data['billett_navn_array'] = $attendee_names;
+    $cart_item_data['unique_key'] = md5($match_id . '-' . wp_json_encode($attendee_names) . '-' . wp_rand());
 
     return $cart_item_data;
 }
@@ -223,6 +314,20 @@ function bil_wp_wc_match_render_cart_item_data(array $item_data, array $cart_ite
         'value' => $label,
     ];
 
+    if (!empty($cart_item['billett_navn_array']) && is_array($cart_item['billett_navn_array'])) {
+        $names = array_values(array_map('bil_wp_wc_match_sanitize_attendee_name', $cart_item['billett_navn_array']));
+        foreach ($names as $index => $name) {
+            if ($name === '') {
+                continue;
+            }
+
+            $item_data[] = [
+                'key' => sprintf('Navn %d', $index + 1),
+                'value' => $name,
+            ];
+        }
+    }
+
     return $item_data;
 }
 
@@ -238,6 +343,32 @@ function bil_wp_wc_match_add_order_item_meta(WC_Order_Item_Product $item, string
     if ($label !== '') {
         $item->add_meta_data('Kamp', $label, true);
     }
+
+    if (!empty($values['billett_navn_array']) && is_array($values['billett_navn_array'])) {
+        $names = array_values(array_filter(array_map('bil_wp_wc_match_sanitize_attendee_name', $values['billett_navn_array']), static function (string $name): bool {
+            return $name !== '';
+        }));
+
+        if ($names) {
+            $item->add_meta_data('Navn på eier', $names, true);
+        }
+    }
+}
+
+function bil_wp_wc_match_collect_attendee_names_from_post(int $quantity): array {
+    $names = [];
+
+    for ($index = 1; $index <= $quantity; $index++) {
+        $field_key = 'billett_navn_' . $index;
+        $raw_value = isset($_POST[$field_key]) ? wp_unslash($_POST[$field_key]) : '';
+        $names[] = bil_wp_wc_match_sanitize_attendee_name($raw_value);
+    }
+
+    return $names;
+}
+
+function bil_wp_wc_match_sanitize_attendee_name(string $name): string {
+    return sanitize_text_field(trim($name));
 }
 
 function bil_wp_wc_match_get_current_time_string(): string {
