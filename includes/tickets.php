@@ -1,0 +1,163 @@
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+function bil_wp_register_ticket_hooks(): void {
+    add_action('init', 'bil_wp_register_ticket_cpt');
+    add_action('add_meta_boxes', 'bil_wp_register_ticket_metabox');
+    add_action('save_post_' . BIL_CPT_TICKET, 'bil_wp_save_ticket_meta');
+}
+
+function bil_wp_register_ticket_cpt(): void {
+    $labels = [
+        'name' => 'Billetter',
+        'singular_name' => 'Billett',
+        'add_new' => 'Legg til ny',
+        'add_new_item' => 'Legg til ny billett',
+        'edit_item' => 'Rediger billett',
+        'new_item' => 'Ny billett',
+        'view_item' => 'Vis billett',
+        'search_items' => 'Søk billetter',
+        'not_found' => 'Ingen billetter funnet',
+        'not_found_in_trash' => 'Ingen billetter funnet i papirkurven',
+        'all_items' => 'Alle billetter',
+        'menu_name' => 'Billetter',
+        'name_admin_bar' => 'Billett',
+    ];
+
+    register_post_type(BIL_CPT_TICKET, [
+        'labels' => $labels,
+        'public' => false,
+        'show_ui' => true,
+        'show_in_menu' => true,
+        'menu_icon' => 'dashicons-tickets-alt',
+        'supports' => ['title'],
+        'has_archive' => false,
+        'rewrite' => false,
+    ]);
+}
+
+function bil_wp_register_ticket_metabox(): void {
+    add_meta_box(
+        'bil_wp_ticket_details',
+        'Billettdetaljer',
+        'bil_wp_render_ticket_metabox',
+        BIL_CPT_TICKET,
+        'normal',
+        'default'
+    );
+}
+
+function bil_wp_render_ticket_metabox(WP_Post $post): void {
+    wp_nonce_field('bil_wp_ticket_save', 'bil_wp_ticket_nonce');
+
+    $owner_name = bil_wp_ticket_get_meta($post->ID, BIL_META_OWNER_NAME);
+    $ticket_code = bil_wp_ticket_get_meta($post->ID, BIL_META_CODE);
+    $ticket_type = bil_wp_ticket_get_meta($post->ID, BIL_META_TYPE);
+    $order_id = bil_wp_ticket_get_meta($post->ID, BIL_META_ORDER_ID);
+    $product_id = bil_wp_ticket_get_meta($post->ID, BIL_META_PRODUCT_ID);
+    $pdf_attachment_id = bil_wp_ticket_get_meta($post->ID, BIL_META_PDF_ATTACHMENT_ID);
+    $pdf_url = bil_wp_ticket_get_pdf_url($pdf_attachment_id);
+
+    echo '<table class="form-table" role="presentation">';
+    echo '<tbody>';
+
+    bil_wp_ticket_render_text_row('eier_navn', 'Eiernavn', $owner_name, false);
+    bil_wp_ticket_render_text_row('unik_kode', 'Unik kode', $ticket_code, true);
+    bil_wp_ticket_render_text_row('billett_type', 'Billettype', $ticket_type, false);
+    bil_wp_ticket_render_number_row('ordre_id', 'Ordre-ID', $order_id, true);
+    bil_wp_ticket_render_number_row('produkt_id', 'Produkt-ID', $product_id, true);
+    bil_wp_ticket_render_number_row('pdf_attachment_id', 'PDF attachment ID', $pdf_attachment_id, true, $pdf_url);
+
+    echo '</tbody>';
+    echo '</table>';
+}
+
+function bil_wp_ticket_render_text_row(string $name, string $label, string $value, bool $readonly): void {
+    printf(
+        '<tr><th scope="row"><label for="%1$s">%2$s</label></th><td><input name="%1$s" id="%1$s" type="text" class="regular-text" value="%3$s" %4$s></td></tr>',
+        esc_attr($name),
+        esc_html($label),
+        esc_attr($value),
+        $readonly ? 'readonly' : ''
+    );
+}
+
+function bil_wp_ticket_render_number_row(string $name, string $label, string $value, bool $readonly, string $link_url = ''): void {
+    echo '<tr>';
+    printf('<th scope="row"><label for="%1$s">%2$s</label></th>', esc_attr($name), esc_html($label));
+    echo '<td>';
+    printf(
+        '<input name="%1$s" id="%1$s" type="number" class="regular-text" value="%2$s" %3$s>',
+        esc_attr($name),
+        esc_attr($value),
+        $readonly ? 'readonly' : ''
+    );
+
+    if ($link_url) {
+        printf(
+            ' <a class="button" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a>',
+            esc_url($link_url),
+            esc_html__('Åpne billett (PDF)', 'bjornevatn-il')
+        );
+    }
+
+    echo '</td>';
+    echo '</tr>';
+}
+
+function bil_wp_ticket_get_meta(int $post_id, string $key): string {
+    $value = get_post_meta($post_id, $key, true);
+    if (is_array($value)) {
+        return '';
+    }
+
+    return (string) $value;
+}
+
+function bil_wp_ticket_get_pdf_url(string $attachment_id): string {
+    if (!$attachment_id) {
+        return '';
+    }
+
+    $url = wp_get_attachment_url((int) $attachment_id);
+    if (!$url) {
+        return '';
+    }
+
+    return $url;
+}
+
+function bil_wp_save_ticket_meta(int $post_id): void {
+    if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
+        return;
+    }
+
+    if (!isset($_POST['bil_wp_ticket_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['bil_wp_ticket_nonce'])), 'bil_wp_ticket_save')) {
+        return;
+    }
+
+    if (!current_user_can('edit_post', $post_id)) {
+        return;
+    }
+
+    $editable_fields = [
+        BIL_META_OWNER_NAME => 'eier_navn',
+        BIL_META_TYPE => 'billett_type',
+    ];
+
+    foreach ($editable_fields as $meta_key => $post_key) {
+        if (!array_key_exists($post_key, $_POST)) {
+            continue;
+        }
+
+        $value = sanitize_text_field(wp_unslash($_POST[$post_key]));
+        if ($value === '') {
+            delete_post_meta($post_id, $meta_key);
+            continue;
+        }
+
+        update_post_meta($post_id, $meta_key, $value);
+    }
+}
