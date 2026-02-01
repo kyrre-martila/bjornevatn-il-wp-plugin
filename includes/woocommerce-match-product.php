@@ -1,0 +1,269 @@
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+function bil_wp_register_wc_match_product_hooks(): void {
+    if (!class_exists('WooCommerce')) {
+        return;
+    }
+
+    add_action('woocommerce_before_add_to_cart_button', 'bil_wp_wc_match_render_dropdown');
+    add_filter('woocommerce_add_to_cart_validation', 'bil_wp_wc_match_validate_selection', 10, 2);
+    add_filter('woocommerce_add_cart_item_data', 'bil_wp_wc_match_add_cart_item_data', 10, 2);
+    add_filter('woocommerce_get_item_data', 'bil_wp_wc_match_render_cart_item_data', 10, 2);
+    add_action('woocommerce_checkout_create_order_line_item', 'bil_wp_wc_match_add_order_item_meta', 10, 4);
+}
+
+function bil_wp_wc_match_get_product_id(): int {
+    static $product_id = null;
+
+    if ($product_id !== null) {
+        return $product_id;
+    }
+
+    if (!function_exists('wc_get_product_id_by_sku')) {
+        $product_id = 0;
+        return $product_id;
+    }
+
+    $product_id = (int) wc_get_product_id_by_sku('BIL-MATCH');
+
+    return $product_id;
+}
+
+function bil_wp_wc_match_get_available_matches(): array {
+    if (!post_type_exists(BIL_CPT_MATCH_SALE)) {
+        return [];
+    }
+
+    $now = bil_wp_wc_match_get_current_time_string();
+
+    $posts = get_posts([
+        'post_type' => BIL_CPT_MATCH_SALE,
+        'posts_per_page' => -1,
+        'post_status' => 'publish',
+        'orderby' => 'meta_value',
+        'meta_key' => BIL_META_MS_TIME,
+        'meta_type' => 'DATETIME',
+        'order' => 'ASC',
+        'fields' => 'ids',
+        'meta_query' => [
+            [
+                'key' => 'billettsalg_aktiv',
+                'value' => '1',
+                'compare' => '=',
+            ],
+            [
+                'key' => BIL_META_MS_TIME,
+                'value' => $now,
+                'compare' => '>',
+                'type' => 'DATETIME',
+            ],
+        ],
+    ]);
+
+    if (!$posts) {
+        return [];
+    }
+
+    $matches = [];
+    foreach ($posts as $post_id) {
+        $matches[] = [
+            'id' => (int) $post_id,
+            'time' => get_post_meta($post_id, BIL_META_MS_TIME, true),
+            'place' => get_post_meta($post_id, BIL_META_MS_PLACE, true),
+            'home' => get_post_meta($post_id, BIL_META_MS_HOME, true),
+            'away' => get_post_meta($post_id, BIL_META_MS_AWAY, true),
+        ];
+    }
+
+    return $matches;
+}
+
+function bil_wp_wc_match_format_label(int $match_id): string {
+    $home = (string) get_post_meta($match_id, BIL_META_MS_HOME, true);
+    $away = (string) get_post_meta($match_id, BIL_META_MS_AWAY, true);
+    $time = (string) get_post_meta($match_id, BIL_META_MS_TIME, true);
+    $place = (string) get_post_meta($match_id, BIL_META_MS_PLACE, true);
+
+    $match_name = trim($home . ' – ' . $away);
+    if ($home === '' && $away === '') {
+        $match_name = (string) get_the_title($match_id);
+    }
+
+    $label_parts = [];
+    if ($match_name !== '') {
+        $label_parts[] = $match_name;
+    }
+
+    $formatted_time = bil_wp_wc_match_format_time($time);
+    if ($formatted_time !== '') {
+        $label_parts[] = $formatted_time;
+    }
+
+    if ($place !== '') {
+        $label_parts[] = $place;
+    }
+
+    return implode(' • ', $label_parts);
+}
+
+function bil_wp_wc_match_is_valid_match(int $match_id): bool {
+    $post = get_post($match_id);
+    if (!$post || $post->post_type !== BIL_CPT_MATCH_SALE || $post->post_status !== 'publish') {
+        return false;
+    }
+
+    $active = get_post_meta($match_id, 'billettsalg_aktiv', true);
+    if ((string) $active !== '1') {
+        return false;
+    }
+
+    $time = (string) get_post_meta($match_id, BIL_META_MS_TIME, true);
+    $match_timestamp = bil_wp_wc_match_parse_time($time);
+    if ($match_timestamp === null) {
+        return false;
+    }
+
+    return $match_timestamp > current_time('timestamp');
+}
+
+function bil_wp_wc_match_render_dropdown(): void {
+    if (!is_product()) {
+        return;
+    }
+
+    global $product;
+    if (!$product instanceof WC_Product) {
+        return;
+    }
+
+    $target_product_id = bil_wp_wc_match_get_product_id();
+    if (!$target_product_id || $product->get_id() !== $target_product_id) {
+        return;
+    }
+
+    $matches = bil_wp_wc_match_get_available_matches();
+    if (!$matches) {
+        echo '<p class="bil-wp-match-unavailable">Ingen kamper er tilgjengelige for billettsalg akkurat nå.</p>';
+        echo '<script>(function(){var form=document.querySelector("form.cart");if(!form){return;}var button=form.querySelector("button[type=submit], input[type=submit]");if(button){button.disabled=true;button.classList.add("disabled");}})();</script>';
+        return;
+    }
+
+    echo '<div class="bil-wp-match-picker">';
+    echo '<label for="bil_match_sale_id">Velg kamp</label>';
+    echo '<select name="bil_match_sale_id" id="bil_match_sale_id" required>';
+    echo '<option value="">Velg kamp</option>';
+
+    foreach ($matches as $match) {
+        $match_id = (int) $match['id'];
+        $label = bil_wp_wc_match_format_label($match_id);
+        printf(
+            '<option value="%1$d">%2$s</option>',
+            $match_id,
+            esc_html($label)
+        );
+    }
+
+    echo '</select>';
+    echo '</div>';
+}
+
+function bil_wp_wc_match_validate_selection(bool $passed, int $product_id): bool {
+    $target_product_id = bil_wp_wc_match_get_product_id();
+    if (!$target_product_id || $product_id !== $target_product_id) {
+        return $passed;
+    }
+
+    $match_id = isset($_POST['bil_match_sale_id']) ? absint($_POST['bil_match_sale_id']) : 0;
+    if (!$match_id) {
+        wc_add_notice('Velg en kamp før du legger billetten i handlekurven.', 'error');
+        return false;
+    }
+
+    if (!bil_wp_wc_match_is_valid_match($match_id)) {
+        wc_add_notice('Valgt kamp er ikke tilgjengelig for billettsalg. Velg en annen kamp.', 'error');
+        return false;
+    }
+
+    return $passed;
+}
+
+function bil_wp_wc_match_add_cart_item_data(array $cart_item_data, int $product_id): array {
+    $target_product_id = bil_wp_wc_match_get_product_id();
+    if (!$target_product_id || $product_id !== $target_product_id) {
+        return $cart_item_data;
+    }
+
+    $match_id = isset($_POST['bil_match_sale_id']) ? absint($_POST['bil_match_sale_id']) : 0;
+    if (!$match_id) {
+        return $cart_item_data;
+    }
+
+    $cart_item_data['bil_match_sale_id'] = $match_id;
+    $cart_item_data['unique_key'] = md5($match_id . '-' . wp_rand());
+
+    return $cart_item_data;
+}
+
+function bil_wp_wc_match_render_cart_item_data(array $item_data, array $cart_item): array {
+    if (empty($cart_item['bil_match_sale_id'])) {
+        return $item_data;
+    }
+
+    $match_id = (int) $cart_item['bil_match_sale_id'];
+    $label = bil_wp_wc_match_format_label($match_id);
+    if ($label === '') {
+        return $item_data;
+    }
+
+    $item_data[] = [
+        'key' => 'Kamp',
+        'value' => $label,
+    ];
+
+    return $item_data;
+}
+
+function bil_wp_wc_match_add_order_item_meta(WC_Order_Item_Product $item, string $cart_item_key, array $values, WC_Order $order): void {
+    if (empty($values['bil_match_sale_id'])) {
+        return;
+    }
+
+    $match_id = (int) $values['bil_match_sale_id'];
+    $label = bil_wp_wc_match_format_label($match_id);
+
+    $item->add_meta_data('billettsalg_kamp_id', $match_id, true);
+    if ($label !== '') {
+        $item->add_meta_data('Kamp', $label, true);
+    }
+}
+
+function bil_wp_wc_match_get_current_time_string(): string {
+    $timestamp = current_time('timestamp');
+    return wp_date('Y-m-d H:i:s', $timestamp);
+}
+
+function bil_wp_wc_match_parse_time(string $time): ?int {
+    if ($time === '') {
+        return null;
+    }
+
+    $timezone = wp_timezone();
+    $date = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $time, $timezone);
+    if (!$date) {
+        return null;
+    }
+
+    return $date->getTimestamp();
+}
+
+function bil_wp_wc_match_format_time(string $time): string {
+    $timestamp = bil_wp_wc_match_parse_time($time);
+    if ($timestamp === null) {
+        return '';
+    }
+
+    return wp_date('d.m.Y H:i', $timestamp, wp_timezone());
+}
