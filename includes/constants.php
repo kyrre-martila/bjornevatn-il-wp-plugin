@@ -19,8 +19,13 @@ define('BIL_META_ORDER_ID', 'ordre_id');
 define('BIL_META_PRODUCT_ID', 'produkt_id');
 define('BIL_META_PDF_GENERATED', 'pdf_generert');
 define('BIL_META_PDF_ATTACHMENT_ID', 'pdf_attachment_id');
+define('BIL_META_QR_ATTACHMENT_ID', 'qr_attachment_id');
 define('BIL_META_SEASON_YEAR', 'sesong_aar');
 define('BIL_META_MATCH_SALE_ID', 'billettsalg_kamp_id');
+define('BIL_META_SCAN_COUNT', 'scan_count');
+define('BIL_META_FIRST_SCANNED_AT', 'first_scanned_at');
+define('BIL_META_LAST_SCANNED_AT', 'last_scanned_at');
+define('BIL_META_LAST_SCANNED_BY', 'last_scanned_by');
 
 /**
  * Match sale meta

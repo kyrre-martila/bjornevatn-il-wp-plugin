@@ -38,6 +38,11 @@ function bil_wp_pdf_generate_for_ticket(int $ticket_id, bool $force_regen = true
     $ticket_code = bil_wp_ticket_get_meta($ticket_id, BIL_META_CODE);
     $ticket_type = bil_wp_ticket_get_meta($ticket_id, BIL_META_TYPE);
     $season_year = bil_wp_ticket_get_meta($ticket_id, BIL_META_SEASON_YEAR);
+    $qr_attachment_id = bil_wp_ticket_get_meta($ticket_id, BIL_META_QR_ATTACHMENT_ID);
+    $qr_url = '';
+    if ($qr_attachment_id !== '' && function_exists('bil_wp_qr_get_attachment_url')) {
+        $qr_url = bil_wp_qr_get_attachment_url($qr_attachment_id);
+    }
 
     if ($owner_name === '' || $ticket_code === '' || $ticket_type === '') {
         return new WP_Error('bil_wp_pdf_missing_meta', 'Required ticket meta missing.');
@@ -80,6 +85,7 @@ function bil_wp_pdf_generate_for_ticket(int $ticket_id, bool $force_regen = true
         'ticket_code' => $ticket_code,
         'season_year' => $season_year,
         'match' => $match_data,
+        'qr_url' => $qr_url,
     ];
 
     $html = bil_wp_pdf_render_html($data);
@@ -215,6 +221,8 @@ function bil_wp_pdf_render_html(array $data): string {
     $html .= '.label{font-weight:600;}';
     $html .= '.code{font-size:16px;font-weight:700;letter-spacing:1px;margin-top:8px;}';
     $html .= '.qr{font-size:11px;color:#555;margin-top:4px;}';
+    $html .= '.qr-image{margin-top:10px;text-align:center;}';
+    $html .= '.qr-image img{max-width:140px;max-height:140px;}';
     $html .= '</style>';
     $html .= '</head>';
     $html .= '<body>';
@@ -240,7 +248,11 @@ function bil_wp_pdf_render_html(array $data): string {
     }
 
     $html .= '<div class="section code">' . $ticket_code . '</div>';
-    $html .= '<div class="section qr">QR: ' . $ticket_code . '</div>';
+    if (!empty($data['qr_url'])) {
+        $html .= '<div class="section qr-image"><img src="' . esc_url($data['qr_url']) . '" alt="QR"></div>';
+    } else {
+        $html .= '<div class="section qr">QR kommer…</div>';
+    }
     $html .= '</div>';
     $html .= '</body>';
     $html .= '</html>';

@@ -62,7 +62,9 @@ function bil_wp_render_ticket_metabox(WP_Post $post): void {
     $season_year = bil_wp_ticket_get_meta($post->ID, BIL_META_SEASON_YEAR);
     $match_label = bil_wp_ticket_get_meta($post->ID, 'kamp_label');
     $pdf_attachment_id = bil_wp_ticket_get_meta($post->ID, BIL_META_PDF_ATTACHMENT_ID);
+    $qr_attachment_id = bil_wp_ticket_get_meta($post->ID, BIL_META_QR_ATTACHMENT_ID);
     $pdf_url = bil_wp_ticket_get_pdf_url($pdf_attachment_id);
+    $qr_url = bil_wp_qr_get_attachment_url($qr_attachment_id);
     $match_link = '';
     $match_notice = '';
 
@@ -105,6 +107,8 @@ function bil_wp_render_ticket_metabox(WP_Post $post): void {
     bil_wp_ticket_render_text_row('kamp_label', 'Kamp', $match_label, true);
     bil_wp_ticket_render_number_row('pdf_attachment_id', 'PDF attachment ID', $pdf_attachment_id, true, $pdf_url);
     bil_wp_ticket_render_pdf_actions($post->ID, $pdf_url !== '');
+    bil_wp_ticket_render_number_row('qr_attachment_id', 'QR attachment ID', $qr_attachment_id, true, $qr_url);
+    bil_wp_ticket_render_qr_actions($post->ID, $qr_url !== '');
 
     echo '</tbody>';
     echo '</table>';
@@ -181,6 +185,51 @@ function bil_wp_ticket_render_pdf_actions(int $post_id, bool $has_pdf): void {
             '<a class="button button-primary" href="%1$s">%2$s</a>',
             esc_url($action_url),
             esc_html__('Generer PDF', 'bjornevatn-il')
+        );
+    }
+
+    echo '</td>';
+    echo '</tr>';
+}
+
+function bil_wp_ticket_render_qr_actions(int $post_id, bool $has_qr): void {
+    $action_url = wp_nonce_url(
+        add_query_arg(
+            [
+                'action' => 'bil_wp_generate_ticket_qr',
+                'ticket_id' => $post_id,
+            ],
+            admin_url('admin-post.php')
+        ),
+        'bil_wp_generate_ticket_qr',
+        'bil_wp_qr_nonce'
+    );
+
+    echo '<tr>';
+    echo '<th scope="row">QR</th>';
+    echo '<td>';
+
+    if ($has_qr) {
+        $qr_attachment_id = bil_wp_ticket_get_meta($post_id, BIL_META_QR_ATTACHMENT_ID);
+        $qr_url = bil_wp_qr_get_attachment_url($qr_attachment_id);
+        if ($qr_url) {
+            printf(
+                '<a class="button" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a> ',
+                esc_url($qr_url),
+                esc_html__('Åpne QR', 'bjornevatn-il')
+            );
+        }
+
+        printf(
+            '<a class="button" href="%1$s">%2$s</a>',
+            esc_url($action_url),
+            esc_html__('Regenerer QR', 'bjornevatn-il')
+        );
+    } else {
+        printf(
+            '<a class="button button-primary" href="%1$s">%2$s</a>',
+            esc_url($action_url),
+            esc_html__('Generer QR', 'bjornevatn-il')
         );
     }
 
