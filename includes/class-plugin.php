@@ -10,10 +10,14 @@ final class BIL_WP_Plugin {
     }
 
     public function boot(): void {
+        require_once BIL_WP_DIR . 'includes/admin-menu.php';
         require_once BIL_WP_DIR . 'includes/install.php';
+        require_once BIL_WP_DIR . 'includes/match-sales.php';
         require_once BIL_WP_DIR . 'includes/tickets.php';
 
+        bil_wp_register_admin_menu_hooks();
         bil_wp_register_installer();
+        bil_wp_register_match_sales_hooks();
         bil_wp_register_ticket_hooks();
     }
 }
