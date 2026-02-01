@@ -24,3 +24,7 @@ Når en ordre med Kampbillett markeres som fullført, opprettes det billetter i 
 
 ## Adminmeny
 Alle funksjoner i pluginen ligger under administrasjonsmenyen **Bjørnevatn IL**.
+
+### Bjørnevatn IL
+- **Dashboard** (status og hurtiglenker)
+- **Innstillinger** (sesong, forhåndssalg og klubbinfo)

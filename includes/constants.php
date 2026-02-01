@@ -36,5 +36,7 @@ define('BIL_META_MS_SRC_MATCH_ID', 'fotballkamp_id');
  */
 define('BIL_OPT_SEASON_PRODUCT_ID', 'bil_product_season_id');
 define('BIL_OPT_MATCH_PRODUCT_ID', 'bil_product_match_id');
+define('BIL_OPT_CLUB_NAME', 'bil_club_name');
+define('BIL_OPT_CLUB_LOGO_URL', 'bil_club_logo_url');
 define('BIL_OPT_SEASON_YEAR_CURRENT', 'bil_season_year_current');
 define('BIL_OPT_SEASON_YEAR_NEXT_ENABLED', 'bil_season_year_next_enabled');
