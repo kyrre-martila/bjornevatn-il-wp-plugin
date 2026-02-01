@@ -28,3 +28,6 @@ Alle funksjoner i pluginen ligger under administrasjonsmenyen **Bjørnevatn IL**
 ### Bjørnevatn IL
 - **Dashboard** (status og hurtiglenker)
 - **Innstillinger** (sesong, forhåndssalg og klubbinfo)
+
+## PDF-billetter
+PDF kan genereres manuelt på billett-innlegget i admin via knappene **Generer PDF** eller **Regenerer PDF**. Når PDF er tilgjengelig kan du åpne den direkte med **Åpne billett (PDF)**. Krever DomPDF som ligger i `/lib` (allerede inkludert i repo). 

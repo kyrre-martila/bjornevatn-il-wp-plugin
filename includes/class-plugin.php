@@ -15,6 +15,7 @@ final class BIL_WP_Plugin {
         require_once BIL_WP_DIR . 'includes/admin-settings.php';
         require_once BIL_WP_DIR . 'includes/install.php';
         require_once BIL_WP_DIR . 'includes/match-sales.php';
+        require_once BIL_WP_DIR . 'includes/pdf.php';
         require_once BIL_WP_DIR . 'includes/tickets.php';
         require_once BIL_WP_DIR . 'includes/woocommerce-match-product.php';
         require_once BIL_WP_DIR . 'includes/woocommerce-match-tickets.php';
@@ -27,6 +28,7 @@ final class BIL_WP_Plugin {
         bil_wp_register_admin_settings_hooks();
         bil_wp_register_installer();
         bil_wp_register_match_sales_hooks();
+        bil_wp_register_pdf_hooks();
         bil_wp_register_ticket_hooks();
         bil_wp_register_wc_match_product_hooks();
         bil_wp_register_wc_match_ticket_hooks();
