@@ -51,10 +51,19 @@ function bil_wp_wc_match_get_available_matches(): array {
         'order' => 'ASC',
         'fields' => 'ids',
         'meta_query' => [
+            'relation' => 'AND',
             [
-                'key' => 'billettsalg_aktiv',
-                'value' => '1',
-                'compare' => '=',
+                'relation' => 'OR',
+                [
+                    'key' => BIL_META_MS_ACTIVE,
+                    'value' => '1',
+                    'compare' => '=',
+                ],
+                [
+                    'key' => 'billettsalg_aktiv',
+                    'value' => '1',
+                    'compare' => '=',
+                ],
             ],
             [
                 'key' => BIL_META_MS_TIME,
@@ -117,8 +126,7 @@ function bil_wp_wc_match_is_valid_match(int $match_id): bool {
         return false;
     }
 
-    $active = get_post_meta($match_id, 'billettsalg_aktiv', true);
-    if ((string) $active !== '1') {
+    if (!bil_wp_is_sales_active($match_id)) {
         return false;
     }
 

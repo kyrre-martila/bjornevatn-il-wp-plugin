@@ -35,6 +35,8 @@ define('BIL_META_MS_PLACE', 'billettsalg_sted');
 define('BIL_META_MS_HOME', 'billettsalg_hjemmelag');
 define('BIL_META_MS_AWAY', 'billettsalg_motstander');
 define('BIL_META_MS_SRC_MATCH_ID', 'fotballkamp_id');
+define('BIL_META_MS_MATCH_KEY', 'bil_match_key');
+define('BIL_META_MS_ACTIVE', 'billettsalg_active');
 
 /**
  * Plugin options

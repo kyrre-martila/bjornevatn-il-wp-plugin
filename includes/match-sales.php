@@ -6,9 +6,15 @@ if (!defined('ABSPATH')) {
 function bil_wp_register_match_sales_hooks(): void {
     add_action('init', 'bil_wp_register_match_sale_cpt');
     add_action('add_meta_boxes', 'bil_wp_register_match_sale_metabox');
+    add_action('add_meta_boxes_fotballkamp', 'bil_wp_register_kamp_sales_metabox');
     add_action('save_post_' . BIL_CPT_MATCH_SALE, 'bil_wp_save_match_sale_meta');
-    add_action('post_submitbox_misc_actions', 'bil_wp_render_match_sale_activation');
-    add_action('admin_post_bil_wp_activate_match_sale', 'bil_wp_handle_match_sale_activation');
+    add_action('save_post_fotballkamp', 'bil_wp_ensure_match_key_on_save', 10, 2);
+    add_action('admin_post_bil_wp_activate_match_sales', 'bil_wp_handle_activate_match_sales');
+    add_action('admin_post_bil_wp_deactivate_match_sales', 'bil_wp_handle_deactivate_match_sales');
+    add_action('admin_post_bil_wp_activate_match_sale', 'bil_wp_handle_activate_match_sales');
+    add_action('load-edit.php', 'bil_wp_backfill_kamp_match_keys_on_list');
+    add_filter('manage_fotballkamp_posts_columns', 'bil_wp_add_kamp_sales_column');
+    add_action('manage_fotballkamp_posts_custom_column', 'bil_wp_render_kamp_sales_column', 10, 2);
 }
 
 function bil_wp_register_match_sale_cpt(): void {
@@ -58,11 +64,7 @@ function bil_wp_render_match_sale_metabox(WP_Post $post): void {
     $home = bil_wp_match_sale_get_meta($post->ID, BIL_META_MS_HOME);
     $away = bil_wp_match_sale_get_meta($post->ID, BIL_META_MS_AWAY);
     $source_match_id = bil_wp_match_sale_get_meta($post->ID, BIL_META_MS_SRC_MATCH_ID);
-    $active = bil_wp_match_sale_get_meta($post->ID, 'billettsalg_aktiv');
-
-    if ($active === '') {
-        $active = '1';
-    }
+    $active = bil_wp_get_sales_active_value($post->ID);
 
     echo '<table class="form-table" role="presentation">';
     echo '<tbody>';
@@ -76,7 +78,7 @@ function bil_wp_render_match_sale_metabox(WP_Post $post): void {
     echo '<th scope="row">Tilgjengelig for billettsalg</th>';
     echo '<td>';
     printf(
-        '<label><input type="checkbox" name="billettsalg_aktiv" value="1" %s> Aktiv</label>',
+        '<label><input type="checkbox" name="billettsalg_active" value="1" %s> Aktiv</label>',
         checked('1', $active, false)
     );
     echo '</td>';
@@ -148,97 +150,287 @@ function bil_wp_save_match_sale_meta(int $post_id): void {
         update_post_meta($post_id, $meta_key, $value);
     }
 
-    $active = array_key_exists('billettsalg_aktiv', $_POST) ? '1' : '0';
-    update_post_meta($post_id, 'billettsalg_aktiv', $active);
+    $active = array_key_exists('billettsalg_active', $_POST) || array_key_exists('billettsalg_aktiv', $_POST) ? '1' : '0';
+    bil_wp_set_sales_active($post_id, $active === '1');
 }
 
-function bil_wp_render_match_sale_activation(): void {
-    if (!post_type_exists('fotballkamp')) {
-        return;
-    }
-
-    global $post;
-    if (!$post || $post->post_type !== 'fotballkamp') {
-        return;
-    }
-
-    if (!current_user_can('edit_post', $post->ID)) {
-        return;
-    }
-
-    $existing_id = bil_wp_get_match_sale_id_for_match($post->ID);
-    echo '<div class="misc-pub-section">';
-
-    if ($existing_id) {
-        $edit_link = get_edit_post_link($existing_id, '');
-        echo '<span style="color: #2e7d32; font-weight: 600;">Billettsalg aktivert</span><br>';
-        printf(
-            '<a class="button" href="%s">Gå til billettkamp</a>',
-            esc_url($edit_link)
-        );
-        echo '</div>';
-        return;
-    }
-
-    $activate_url = wp_nonce_url(
-        add_query_arg(
-            [
-                'action' => 'bil_wp_activate_match_sale',
-                'post_id' => $post->ID,
-            ],
-            admin_url('admin-post.php')
-        ),
-        'bil_wp_activate_match_sale'
+function bil_wp_register_kamp_sales_metabox(): void {
+    add_meta_box(
+        'bil_wp_kamp_sales_status',
+        'Billettsalg',
+        'bil_wp_render_kamp_sales_metabox',
+        'fotballkamp',
+        'side',
+        'high'
     );
+}
+
+function bil_wp_render_kamp_sales_metabox(WP_Post $post): void {
+    if (!current_user_can('manage_options')) {
+        echo '<p>Du har ikke tilgang til å endre billettsalg.</p>';
+        return;
+    }
+
+    $match_key = bil_wp_ensure_match_key_for_kamp($post->ID);
+    $sales_post = $match_key ? bil_wp_get_sales_by_match_key($match_key) : null;
+    $active = $sales_post ? bil_wp_is_sales_active($sales_post->ID) : false;
+    $status_label = $active ? 'Aktiv' : 'Ikke aktiv';
+    $status_color = $active ? '#2e7d32' : '#6c757d';
 
     printf(
-        '<a class="button" href="%s">Aktiver billettsalg</a>',
+        '<p><span style="display:inline-block;padding:2px 8px;border-radius:12px;background:%s;color:#fff;font-weight:600;">%s</span></p>',
+        esc_attr($status_color),
+        esc_html($status_label)
+    );
+
+    if ($active && $sales_post) {
+        $deactivate_url = bil_wp_build_kamp_sales_action_url('bil_wp_deactivate_match_sales', $post->ID);
+        $edit_link = get_edit_post_link($sales_post->ID, '');
+        printf(
+            '<p><a class="button button-secondary" href="%s">Deaktiver billettsalg</a></p>',
+            esc_url($deactivate_url)
+        );
+        if ($edit_link) {
+            printf(
+                '<p><a href="%s">Åpne billettsalg</a></p>',
+                esc_url($edit_link)
+            );
+        }
+        return;
+    }
+
+    $activate_url = bil_wp_build_kamp_sales_action_url('bil_wp_activate_match_sales', $post->ID);
+    printf(
+        '<p><a class="button button-primary" href="%s">Aktiver billettsalg</a></p>',
         esc_url($activate_url)
     );
-    echo '</div>';
 }
 
-function bil_wp_handle_match_sale_activation(): void {
+function bil_wp_build_kamp_sales_action_url(string $action, int $kamp_id): string {
+    $url = add_query_arg(
+        [
+            'action' => $action,
+            'kamp_id' => $kamp_id,
+        ],
+        admin_url('admin-post.php')
+    );
+
+    return wp_nonce_url($url, $action);
+}
+
+function bil_wp_add_kamp_sales_column(array $columns): array {
+    $columns['bil_wp_sales_status'] = 'Billettsalg';
+    return $columns;
+}
+
+function bil_wp_render_kamp_sales_column(string $column, int $post_id): void {
+    if ($column !== 'bil_wp_sales_status') {
+        return;
+    }
+
+    $match_key = bil_wp_ensure_match_key_for_kamp($post_id);
+    $sales_post = $match_key ? bil_wp_get_sales_by_match_key($match_key) : null;
+    $active = $sales_post ? bil_wp_is_sales_active($sales_post->ID) : false;
+
+    echo $active ? '<strong style="color:#2e7d32;">Aktiv</strong>' : '<span style="color:#6c757d;">Ikke aktiv</span>';
+
+    if (!$active) {
+        $activate_url = bil_wp_build_kamp_sales_action_url('bil_wp_activate_match_sales', $post_id);
+        printf(
+            '<br><a href="%s">Aktiver</a>',
+            esc_url($activate_url)
+        );
+    }
+}
+
+function bil_wp_handle_activate_match_sales(): void {
+    bil_wp_handle_match_sales_request(true);
+}
+
+function bil_wp_handle_deactivate_match_sales(): void {
+    bil_wp_handle_match_sales_request(false);
+}
+
+function bil_wp_handle_match_sales_request(bool $activate): void {
     if (!post_type_exists('fotballkamp')) {
         wp_safe_redirect(admin_url());
         exit;
     }
 
-    $post_id = isset($_GET['post_id']) ? absint($_GET['post_id']) : 0;
+    $kamp_id = isset($_GET['kamp_id']) ? absint($_GET['kamp_id']) : 0;
+    $action = $activate ? 'bil_wp_activate_match_sales' : 'bil_wp_deactivate_match_sales';
     $nonce = isset($_GET['_wpnonce']) ? sanitize_text_field(wp_unslash($_GET['_wpnonce'])) : '';
 
-    if (!$post_id || !wp_verify_nonce($nonce, 'bil_wp_activate_match_sale')) {
+    if (!$kamp_id || !wp_verify_nonce($nonce, $action)) {
         wp_die('Ugyldig forespørsel.');
     }
 
-    if (!current_user_can('edit_post', $post_id)) {
-        wp_die('Du har ikke tilgang til å aktivere billettsalg.');
+    if (!current_user_can('manage_options')) {
+        wp_die('Du har ikke tilgang til å endre billettsalg.');
     }
 
-    if (get_post_type($post_id) !== 'fotballkamp') {
+    if (get_post_type($kamp_id) !== 'fotballkamp') {
         wp_safe_redirect(admin_url());
         exit;
     }
 
-    $existing_id = bil_wp_get_match_sale_id_for_match($post_id);
-    if ($existing_id) {
-        wp_safe_redirect(get_edit_post_link($existing_id, ''));
-        exit;
+    if ($activate) {
+        $result = bil_wp_create_or_update_sales_from_kamp($kamp_id, true);
+        $status = is_wp_error($result) ? 'error' : 'activated';
+    } else {
+        $match_key = bil_wp_ensure_match_key_for_kamp($kamp_id);
+        $sales_post = $match_key ? bil_wp_get_sales_by_match_key($match_key) : null;
+        if ($sales_post) {
+            bil_wp_set_sales_active($sales_post->ID, false);
+            $status = 'deactivated';
+        } else {
+            $status = 'error';
+        }
     }
 
-    $match_title = get_the_title($post_id);
-    if ($match_title === '') {
-        $match_title = 'Billettsalg kamp';
+    $redirect_url = add_query_arg(
+        ['bil_sales' => $status],
+        get_edit_post_link($kamp_id, '')
+    );
+    wp_safe_redirect($redirect_url ? $redirect_url : admin_url());
+    exit;
+}
+
+function bil_wp_get_match_key_from_kamp(int $kamp_id) {
+    $home = get_post_meta($kamp_id, 'kamp_hjemmelag', true);
+    $away = get_post_meta($kamp_id, 'kamp_bortelag', true);
+    $time = get_post_meta($kamp_id, 'kamp_tidspunkt', true);
+
+    if ($home === '' || $away === '' || $time === '' || is_array($home) || is_array($away) || is_array($time)) {
+        return false;
     }
 
-    $new_id = wp_insert_post([
-        'post_type' => BIL_CPT_MATCH_SALE,
-        'post_status' => 'draft',
-        'post_title' => $match_title,
+    $timestamp = strtotime((string) $time);
+    if (!$timestamp) {
+        return false;
+    }
+
+    $normalized = strtolower((string) $home) . '|' . strtolower((string) $away) . '|' . date('Y-m-d H:i', $timestamp);
+
+    return md5($normalized);
+}
+
+function bil_wp_ensure_match_key_on_save(int $post_id, WP_Post $post): void {
+    if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
+        return;
+    }
+
+    if ($post->post_type !== 'fotballkamp') {
+        return;
+    }
+
+    if (wp_is_post_revision($post_id)) {
+        return;
+    }
+
+    bil_wp_ensure_match_key_for_kamp($post_id);
+}
+
+function bil_wp_ensure_match_key_for_kamp(int $kamp_id): string {
+    $existing = get_post_meta($kamp_id, BIL_META_MS_MATCH_KEY, true);
+    if ($existing !== '' && !is_array($existing)) {
+        return (string) $existing;
+    }
+
+    $match_key = bil_wp_get_match_key_from_kamp($kamp_id);
+    if ($match_key) {
+        update_post_meta($kamp_id, BIL_META_MS_MATCH_KEY, $match_key);
+        return $match_key;
+    }
+
+    return '';
+}
+
+function bil_wp_backfill_kamp_match_keys_on_list(): void {
+    $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+    if (!$screen || $screen->base !== 'edit' || $screen->post_type !== 'fotballkamp') {
+        return;
+    }
+
+    $posts = get_posts([
+        'post_type' => 'fotballkamp',
+        'posts_per_page' => 50,
+        'post_status' => ['publish', 'draft', 'pending', 'private'],
+        'fields' => 'ids',
+        'meta_query' => [
+            [
+                'key' => BIL_META_MS_MATCH_KEY,
+                'compare' => 'NOT EXISTS',
+            ],
+        ],
     ]);
 
-    if (is_wp_error($new_id) || !$new_id) {
-        wp_die('Kunne ikke opprette billettsalg.');
+    if (!$posts) {
+        return;
+    }
+
+    foreach ($posts as $kamp_id) {
+        bil_wp_ensure_match_key_for_kamp((int) $kamp_id);
+    }
+}
+
+function bil_wp_get_sales_by_match_key(string $match_key): ?WP_Post {
+    $posts = get_posts([
+        'post_type' => BIL_CPT_MATCH_SALE,
+        'posts_per_page' => 1,
+        'post_status' => ['publish', 'draft', 'pending', 'private'],
+        'meta_query' => [
+            [
+                'key' => BIL_META_MS_MATCH_KEY,
+                'value' => $match_key,
+                'compare' => '=',
+            ],
+        ],
+    ]);
+
+    if (!$posts) {
+        return null;
+    }
+
+    return $posts[0] instanceof WP_Post ? $posts[0] : get_post((int) $posts[0]);
+}
+
+function bil_wp_create_or_update_sales_from_kamp(int $kamp_id, bool $activate = true) {
+    $match_key = bil_wp_ensure_match_key_for_kamp($kamp_id);
+    if ($match_key === '') {
+        return new WP_Error('bil_wp_missing_match_key', 'Mangler nødvendig kampdata for match key.');
+    }
+
+    $existing_ids = get_posts([
+        'post_type' => BIL_CPT_MATCH_SALE,
+        'posts_per_page' => -1,
+        'post_status' => ['publish', 'draft', 'pending', 'private'],
+        'fields' => 'ids',
+        'meta_query' => [
+            [
+                'key' => BIL_META_MS_MATCH_KEY,
+                'value' => $match_key,
+                'compare' => '=',
+            ],
+        ],
+    ]);
+
+    $sales_id = $existing_ids ? (int) $existing_ids[0] : 0;
+    if (!$sales_id) {
+        $match_title = get_the_title($kamp_id);
+        if ($match_title === '') {
+            $match_title = 'Billettsalg kamp';
+        }
+
+        $sales_id = wp_insert_post([
+            'post_type' => BIL_CPT_MATCH_SALE,
+            'post_status' => 'draft',
+            'post_title' => $match_title,
+        ]);
+
+        if (is_wp_error($sales_id) || !$sales_id) {
+            return new WP_Error('bil_wp_create_sales_failed', 'Kunne ikke opprette billettsalg.');
+        }
     }
 
     $source_meta = [
@@ -249,39 +441,52 @@ function bil_wp_handle_match_sale_activation(): void {
     ];
 
     foreach ($source_meta as $target_key => $source_key) {
-        $value = get_post_meta($post_id, $source_key, true);
+        $value = get_post_meta($kamp_id, $source_key, true);
         if ($value === '' || is_array($value)) {
             continue;
         }
 
-        update_post_meta($new_id, $target_key, sanitize_text_field((string) $value));
+        update_post_meta($sales_id, $target_key, sanitize_text_field((string) $value));
     }
 
-    update_post_meta($new_id, BIL_META_MS_SRC_MATCH_ID, (string) $post_id);
-    update_post_meta($new_id, 'billettsalg_aktiv', '1');
+    update_post_meta($sales_id, BIL_META_MS_MATCH_KEY, $match_key);
+    update_post_meta($sales_id, BIL_META_MS_SRC_MATCH_ID, (string) $kamp_id);
 
-    wp_safe_redirect(get_edit_post_link($new_id, ''));
-    exit;
+    if ($activate) {
+        bil_wp_set_sales_active($sales_id, true);
+    }
+
+    if ($existing_ids) {
+        foreach ($existing_ids as $existing_id) {
+            $existing_id = (int) $existing_id;
+            if ($existing_id !== $sales_id) {
+                bil_wp_set_sales_active($existing_id, false);
+            }
+        }
+    }
+
+    return $sales_id;
 }
 
-function bil_wp_get_match_sale_id_for_match(int $match_id): int {
-    $posts = get_posts([
-        'post_type' => BIL_CPT_MATCH_SALE,
-        'posts_per_page' => 1,
-        'post_status' => ['publish', 'draft', 'pending', 'private'],
-        'fields' => 'ids',
-        'meta_query' => [
-            [
-                'key' => BIL_META_MS_SRC_MATCH_ID,
-                'value' => (string) $match_id,
-                'compare' => '=',
-            ],
-        ],
-    ]);
+function bil_wp_set_sales_active(int $sales_id, bool $active): void {
+    $active_value = $active ? '1' : '0';
+    update_post_meta($sales_id, BIL_META_MS_ACTIVE, $active_value);
+    update_post_meta($sales_id, 'billettsalg_aktiv', $active_value);
+}
 
-    if (!$posts) {
-        return 0;
+function bil_wp_get_sales_active_value(int $sales_id): string {
+    $active = get_post_meta($sales_id, BIL_META_MS_ACTIVE, true);
+    if ($active === '' || is_array($active)) {
+        $active = get_post_meta($sales_id, 'billettsalg_aktiv', true);
     }
 
-    return (int) $posts[0];
+    if ($active === '' || is_array($active)) {
+        return '0';
+    }
+
+    return (string) $active;
+}
+
+function bil_wp_is_sales_active(int $sales_id): bool {
+    return bil_wp_get_sales_active_value($sales_id) === '1';
 }

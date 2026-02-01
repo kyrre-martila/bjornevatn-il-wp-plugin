@@ -29,6 +29,11 @@ Alle funksjoner i pluginen ligger under administrasjonsmenyen **Bjørnevatn IL**
 - **Dashboard** (status og hurtiglenker)
 - **Innstillinger** (sesong, forhåndssalg og klubbinfo)
 
+## Billettsalg per kamp (adminflyt)
+1. Importer kamper (fotballkamp) via kampimport.
+2. Åpne ønsket kamp i admin og bruk metaboxen **Billettsalg**.
+3. Klikk **Aktiver billettsalg** for å opprette/oppdatere et stabilt `billettsalg_kamp`-innlegg som lagrer kampdetaljene uavhengig av reimport.
+
 ## PDF-billetter
 PDF kan genereres manuelt på billett-innlegget i admin via knappene **Generer PDF** eller **Regenerer PDF**. Når PDF er tilgjengelig kan du åpne den direkte med **Åpne billett (PDF)**. Krever DomPDF som ligger i `/lib` (allerede inkludert i repo). 
 
