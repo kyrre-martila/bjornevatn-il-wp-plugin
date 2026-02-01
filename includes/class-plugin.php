@@ -14,6 +14,7 @@ final class BIL_WP_Plugin {
         require_once BIL_WP_DIR . 'includes/admin-menu.php';
         require_once BIL_WP_DIR . 'includes/admin-settings.php';
         require_once BIL_WP_DIR . 'includes/install.php';
+        require_once BIL_WP_DIR . 'includes/kampimporter.php';
         require_once BIL_WP_DIR . 'includes/match-sales.php';
         require_once BIL_WP_DIR . 'includes/qr.php';
         require_once BIL_WP_DIR . 'includes/pdf.php';
@@ -28,6 +29,7 @@ final class BIL_WP_Plugin {
         bil_wp_register_admin_dashboard_hooks();
         bil_wp_register_admin_settings_hooks();
         bil_wp_register_installer();
+        bil_wp_register_kampimporter_hooks();
         bil_wp_register_match_sales_hooks();
         bil_wp_register_qr_hooks();
         bil_wp_register_pdf_hooks();
