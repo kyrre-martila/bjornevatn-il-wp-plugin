@@ -16,6 +16,9 @@ final class BIL_WP_Plugin {
         require_once BIL_WP_DIR . 'includes/tickets.php';
         require_once BIL_WP_DIR . 'includes/woocommerce-match-product.php';
         require_once BIL_WP_DIR . 'includes/woocommerce-match-tickets.php';
+        require_once BIL_WP_DIR . 'includes/woocommerce-season-product.php';
+        require_once BIL_WP_DIR . 'includes/woocommerce-season-tickets.php';
+        require_once BIL_WP_DIR . 'includes/woocommerce-ticket-cleanup.php';
 
         bil_wp_register_admin_menu_hooks();
         bil_wp_register_installer();
@@ -23,5 +26,8 @@ final class BIL_WP_Plugin {
         bil_wp_register_ticket_hooks();
         bil_wp_register_wc_match_product_hooks();
         bil_wp_register_wc_match_ticket_hooks();
+        bil_wp_register_wc_season_product_hooks();
+        bil_wp_register_wc_season_ticket_hooks();
+        bil_wp_register_wc_ticket_cleanup_hooks();
     }
 }

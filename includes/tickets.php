@@ -58,6 +58,7 @@ function bil_wp_render_ticket_metabox(WP_Post $post): void {
     $order_id = bil_wp_ticket_get_meta($post->ID, BIL_META_ORDER_ID);
     $product_id = bil_wp_ticket_get_meta($post->ID, BIL_META_PRODUCT_ID);
     $match_sale_id = bil_wp_ticket_get_meta($post->ID, BIL_META_MATCH_SALE_ID);
+    $season_year = bil_wp_ticket_get_meta($post->ID, BIL_META_SEASON_YEAR);
     $match_label = bil_wp_ticket_get_meta($post->ID, 'kamp_label');
     $pdf_attachment_id = bil_wp_ticket_get_meta($post->ID, BIL_META_PDF_ATTACHMENT_ID);
     $pdf_url = bil_wp_ticket_get_pdf_url($pdf_attachment_id);
@@ -81,6 +82,7 @@ function bil_wp_render_ticket_metabox(WP_Post $post): void {
     bil_wp_ticket_render_text_row('billett_type', 'Billettype', $ticket_type, false);
     bil_wp_ticket_render_number_row('ordre_id', 'Ordre-ID', $order_id, true);
     bil_wp_ticket_render_number_row('produkt_id', 'Produkt-ID', $product_id, true);
+    bil_wp_ticket_render_number_row('sesong_aar', 'Sesongår', $season_year, true);
     echo '<tr>';
     echo '<th scope="row"><label for="billettsalg_kamp_id">Billettsalg kamp</label></th>';
     echo '<td>';
