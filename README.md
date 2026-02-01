@@ -15,3 +15,6 @@ Når WooCommerce er aktivt vil pluginen auto-opprette produktene med SKU-ene `BI
 
 ## Mål
 Én samlet plugin for klubbens digitale løsninger.
+
+## Adminmeny
+Alle funksjoner i pluginen ligger under administrasjonsmenyen **Bjørnevatn IL**.

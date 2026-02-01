@@ -30,7 +30,7 @@ function bil_wp_register_ticket_cpt(): void {
         'labels' => $labels,
         'public' => false,
         'show_ui' => true,
-        'show_in_menu' => true,
+        'show_in_menu' => 'bjornevatn-il',
         'menu_icon' => 'dashicons-tickets-alt',
         'supports' => ['title'],
         'has_archive' => false,
