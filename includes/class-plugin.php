@@ -10,10 +10,8 @@ final class BIL_WP_Plugin {
     }
 
     public function boot(): void {
-        // Her kobler vi på moduler etter hvert.
-        // Eksempel senere:
-        // require_once BIL_WP_DIR . 'modules/install.php';
-        // require_once BIL_WP_DIR . 'modules/tickets/season.php';
-        // require_once BIL_WP_DIR . 'modules/tickets/match.php';
+        require_once BIL_WP_DIR . 'includes/install.php';
+
+        bil_wp_register_installer();
     }
 }
