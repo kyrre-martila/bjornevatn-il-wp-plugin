@@ -19,6 +19,9 @@ Når en ordre med Sesongkort markeres som fullført, opprettes det billetter i C
 Kampbilletten (SKU `BIL-MATCH`) viser en kampvelger, krever navn per billett basert på antall, og lagrer valgt `billettsalg_kamp_id` samt deltakerlisten på ordrelinjene under meta-feltet `Navn på eier`.
 Når en ordre med Kampbillett markeres som fullført, opprettes det billetter i CPT-en `billett` per deltaker.
 
+### Kampbillett: velg kamp på produktsiden
+Kampbilletten viser en påkrevd nedtrekksliste med aktive `billettsalg_kamp`-innlegg. Valget lagres på handlekurvlinjen og som ordrelinjemeta (`billettsalg_kamp_id`, `bil_match_key`, `bil_match_label`) slik at billettgenerering vet hvilken kamp som er kjøpt.
+
 ## Mål
 Én samlet plugin for klubbens digitale løsninger.
 

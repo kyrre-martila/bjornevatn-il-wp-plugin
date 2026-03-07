@@ -490,3 +490,38 @@ function bil_wp_get_sales_active_value(int $sales_id): string {
 function bil_wp_is_sales_active(int $sales_id): bool {
     return bil_wp_get_sales_active_value($sales_id) === '1';
 }
+
+function bil_wp_get_active_match_sales(): array {
+    if (!post_type_exists(BIL_CPT_MATCH_SALE)) {
+        return [];
+    }
+
+    $query = new WP_Query([
+        'post_type' => BIL_CPT_MATCH_SALE,
+        'posts_per_page' => -1,
+        'post_status' => 'publish',
+        'orderby' => 'meta_value',
+        'meta_key' => BIL_META_MS_TIME,
+        'meta_type' => 'DATETIME',
+        'order' => 'ASC',
+        'meta_query' => [
+            'relation' => 'OR',
+            [
+                'key' => BIL_META_MS_ACTIVE,
+                'value' => '1',
+                'compare' => '=',
+            ],
+            [
+                'key' => 'billettsalg_aktiv',
+                'value' => '1',
+                'compare' => '=',
+            ],
+        ],
+    ]);
+
+    if (empty($query->posts)) {
+        return [];
+    }
+
+    return $query->posts;
+}
