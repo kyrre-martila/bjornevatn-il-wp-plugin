@@ -14,7 +14,7 @@ Docker Engine 29.9.2, Compose 2.40.3, PHP 8.3.37, WordPress 7.1.5 (core checksum
 | `composer lint` | PASS; WPCS Core/Extra plus PHPCompatibilityWP checks, no errors/warnings on active foundation code |
 | `find bjornevatn-il-wp-plugin.php includes tests -name '*.php' -not -path '*/qr-lib/*' -print0 \| xargs -0 -n1 php -l` | PASS; changed application/test PHP, including quarantined legacy files; third-party QR library excluded |
 | `composer test:unit` | PASS: 2 tests, 79 assertions |
-| `bash tools/setup-wp.sh && composer test:integration` | PASS: 19 tests, 361 assertions |
+| `bash tools/setup-wp.sh && composer test:integration` | PASS: 19 tests, 362 assertions |
 | Host `npm ci --ignore-scripts`, `npm run lint`, `npm test` | PASS; ESLint for maintained JS tooling, syntax-only checks on two archived scanner assets, 3 synthetic JSON fixture checks |
 | `python3 tools/build.py && python3 tools/verify-build.py` | PASS; seven allowlisted files, valid GPL license, no vendor/dev/test/legacy files; repeated builds identical bytes; final SHA-256 `83f6b1d74b55d5dde6960af5043fb04d1afacfdd415b62cb69521242352688d3` |
 | `bash tools/smoke-package.sh` | PASS; ZIP installs/activates on its own newly created WordPress database without Woo, schema reaches 2; deactivation preserves schema option; script removes only the database/path it created |
@@ -26,7 +26,7 @@ Initial test runs found and corrected fixture setup issues: cached current-user 
 
 ## GitHub Actions
 
-The Foundation workflow runs actual PHP unit and WordPress integration tests, lint and a clean packaged activation test in each of eight PHP/WordPress/database cells. CI result is pending creation of this PR; do not read the configured matrix as a passing compatibility claim. This section will be updated with the observed run/result.
+The Foundation workflow runs actual PHP unit and WordPress integration tests, lint and a clean packaged activation test in each of eight PHP/WordPress/database cells. The first [CI run](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/actions/runs/47499805225) passed six cells and exposed a test synchronization error in both PHP 8.4/MySQL cells: `mysqli::close()` can return before MySQL processes disconnect and releases its advisory lock. The installer correctly returned busy during that interval. The test now polls `IS_FREE_LOCK` for at most two seconds before asserting successful retry; production locking was unchanged. Final matrix verification is pending the corrected run.
 
 ## Limits and owner decisions
 

@@ -111,6 +111,15 @@ final class FoundationTest extends TestCase {
         } finally {
             $other->close(); // Simulated crashed worker: lock is released without lease stealing.
         }
+        // MySQL may process COM_QUIT asynchronously after mysqli::close returns.
+        // A retry may legitimately remain busy until the server observes disconnect.
+        $deadline = microtime(true) + 2.0;
+        do {
+            $free = (string) $wpdb->get_var($wpdb->prepare('SELECT IS_FREE_LOCK(%s)', $name));
+            if ($free === '1') { break; }
+            usleep(10000);
+        } while (microtime(true) < $deadline);
+        self::assertSame('1', $free, 'Server did not release the disconnected worker lock');
         self::assertTrue(BIL_WP_Installer::install());
     }
 
