@@ -44,3 +44,12 @@ PDF kan genereres manuelt på billett-innlegget i admin via knappene **Generer P
 Hver billett kan få en QR-kode basert på `unik_kode`. QR-koden genereres manuelt i billettens adminvisning med knappene **Generer QR** eller **Regenerer QR**, og lagres som vedlegg i `wp_upload_dir()/billetter/qr/` med filnavn `{unik_kode}.png`.
 
 Under administrasjonsmenyen **Bjørnevatn IL** ligger siden **Scan billetter**. Den er mobilvennlig og bruker kameraet til å skanne QR-koder. Skanninger valideres mot billettregisteret og logger antall skanninger samt tidspunkt og bruker for første og siste skann. Ved behov kan en administrator godkjenne allerede skannede billetter via en «Godkjenn likevel»-knapp.
+
+## Technical documentation
+
+- [Technical audit](docs/AUDIT.md): verified implementation, risks, compatibility limits and open owner decisions.
+- [Architecture proposal](docs/ARCHITECTURE.md): incremental module/data design and migration alternatives.
+- [Development roadmap](docs/ROADMAP.md): prioritized, independently reviewable PRs and production gates.
+- [Development instructions](AGENTS.md): repository conventions, security, testing and compatibility rules.
+
+These documents describe the audited baseline and proposed expansion. They do not certify production readiness, HPOS/block checkout compatibility or completed future features.
