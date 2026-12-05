@@ -26,7 +26,22 @@ Initial test runs found and corrected fixture setup issues: cached current-user 
 
 ## GitHub Actions
 
-The Foundation workflow runs actual PHP unit and WordPress integration tests, lint and a clean packaged activation test in each of eight PHP/WordPress/database cells. The first [CI run](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/actions/runs/47499805225) passed six cells and exposed a test synchronization error in both PHP 8.4/MySQL cells: `mysqli::close()` can return before MySQL processes disconnect and releases its advisory lock. The installer correctly returned busy during that interval. The test now polls `IS_FREE_LOCK` for at most two seconds before asserting successful retry; production locking was unchanged. Final matrix verification is pending the corrected run.
+The Foundation workflow runs actual PHP unit and WordPress integration tests, lint and a clean packaged activation test in each of eight PHP/WordPress/database cells. The first [CI run](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/actions/runs/47499805225) passed six cells and exposed a test synchronization error in both PHP 8.4/MySQL cells: `mysqli::close()` can return before MySQL processes disconnect and releases its advisory lock. The installer correctly returned busy during that interval. The test now polls `IS_FREE_LOCK` for at most two seconds before asserting successful retry; production locking was unchanged. The corrected [run 47499971454](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/actions/runs/47499971454), head `a7a212f8c6ab48de3aad56e987e0b5ecaffbe2f0`, passed **all eight cells**, including every lint, test, ZIP build, fresh packaged activation/deactivation and artifact upload step.
+
+| PHP | WordPress | Database branch | Unit tests / assertions | WP tests / assertions | Package smoke |
+| --- | --- | --- | --- | --- | --- |
+| 8.3 | 7.0.9 | MariaDB 10.11 | 2 / 79 | 19 / 352 | PASS |
+| 8.3 | 7.0.9 | MySQL 8.4 | 2 / 79 | 19 / 352 | PASS |
+| 8.3 | 7.1.5 | MariaDB 10.11 | 2 / 79 | 19 / 362 | PASS |
+| 8.3 | 7.1.5 | MySQL 8.4 | 2 / 79 | 19 / 362 | PASS |
+| 8.4 | 7.0.9 | MariaDB 10.11 | 2 / 79 | 19 / 352 | PASS |
+| 8.4 | 7.0.9 | MySQL 8.4 | 2 / 79 | 19 / 352 | PASS |
+| 8.4 | 7.1.5 | MariaDB 10.11 | 2 / 79 | 19 / 362 | PASS |
+| 8.4 | 7.1.5 | MySQL 8.4 | 2 / 79 | 19 / 362 | PASS |
+
+The containment test inspects all existing core callbacks on legacy-shared hook names; WordPress 7.1 has ten more callback assertions than 7.0. Test coverage is the same 19 cases. PHP 8.4.28, MySQL 8.4.13 and MariaDB 10.11.20 were observed in CI logs. All eight produced the same plugin ZIP SHA-256 as the local Alpine and host Python builds (`83f6b1d74b55d5dde6960af5043fb04d1afacfdd415b62cb69521242352688d3`). The outer GitHub artifact wrapper is not itself a reproducible plugin ZIP.
+
+The final host ZIP recheck initially encountered Docker-owned output permissions; adjusting only the generated `dist/` access and rerunning passed with identical bytes. No source/package content changed. The subsequent commit records this evidence only; runtime source and fixtures are unchanged from the tested head.
 
 ## Limits and owner decisions
 
