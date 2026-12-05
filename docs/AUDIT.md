@@ -4,7 +4,7 @@
 
 Audited on 2026-12-04 against `8a2a4167c106eda3b607364154c1059dfeb1e50a` (`main`). This PR changes documentation only. Findings below come from application PHP, scanner JavaScript, bundled library integration/source and tracked repository configuration, rather than README claims. Line references refer to that commit; ranges identify the relevant code path.
 
-This is a static technical audit, not a penetration test or a production certification. No WordPress installation, WooCommerce runtime, database, production data or live FIKS response was available. Production data existence is **unknown**. Bundled third-party code was inventoried and its integration reviewed; it has not received a complete independent security review. Proposed behavior is in [ARCHITECTURE.md](ARCHITECTURE.md); sequencing is in [ROADMAP.md](ROADMAP.md).
+This is a static technical audit, not a penetration test or a production certification. No WordPress installation, WooCommerce runtime, database, production data or live FIKS response was available. At audit time production-data status was unverified. **Owner decision confirmed 2026-12-05:** no production data exists; the website will use a clean WordPress installation. Bundled third-party code was inventoried and its integration reviewed; it has not received a complete independent security review. Proposed behavior is in [ARCHITECTURE.md](ARCHITECTURE.md); sequencing is in [ROADMAP.md](ROADMAP.md).
 
 ## Current implementation inventory
 
@@ -67,7 +67,7 @@ No P0 incident was established. This does not imply safe production operation. P
 
 **Risk:** reimport of a rescheduled fixture has a new key and new post ID; existing sale/tickets remain attached to old copied details. Cancelled fixtures have no explicit state. Repeated equivalent imports can reconnect by hash, but that is not stable external identity or automatic reconciliation.
 
-**Remediation:** verify the upstream UID/API semantics and permitted source access with real fixtures. Persist source namespace and immutable external ID, update schedule/status in place, preserve editorial fields and sales references. Quarantine ambiguous legacy mappings rather than matching by name/time silently.
+**Remediation:** verify the upstream UID/API semantics and permitted source access with real fixtures. Persist source namespace and immutable external ID, update schedule/status in place, preserve editorial fields and sales references. No legacy hash mapping is required for the clean installation; source identity must still be verified.
 
 ### A03 — P1: admission ignores match eligibility and is not atomic
 
@@ -91,7 +91,7 @@ No P0 incident was established. This does not imply safe production operation. P
 
 **Risk:** collisions within an order/type can alias holders and overwrite artifacts. Order IDs are exposed in bearer codes and filenames; the suffix provides a limited search space. This audit does not claim a successful brute-force attack; AJAX admission itself requires administrator permission.
 
-**Remediation:** high-entropy opaque credentials with enforced uniqueness, defined legacy-code transition and no bearer tokens in logs/public listings. Consider hashed token lookup in private storage.
+**Remediation:** high-entropy opaque credentials with enforced uniqueness and no bearer tokens in logs/public listings. Consider hashed token lookup in private storage.
 
 ### A06 — P1: QR rendering fixes capacity below generated ticket-code length
 
@@ -107,7 +107,7 @@ No P0 incident was established. This does not imply safe production operation. P
 
 **Risk:** possession/discovery of a file URL exposes holder identity and a reusable credential, independently of private CPT settings. Order cancellation need not remove the files. Actual web-server/CDN accessibility and retention are deployment-dependent and were not probed.
 
-**Remediation:** protected storage plus authenticated owner/staff downloads (or explicitly approved expiring delivery links), revoke entitlements independently of file deletion, retention/export/erasure rules and migration of legacy artifacts/CDN caches.
+**Remediation:** protected storage plus authenticated owner/staff downloads (or explicitly approved expiring delivery links), revoke entitlements independently of file deletion, and retention/export/erasure rules from the first production release. No legacy artifact migration is required.
 
 ### A08 — P1: lifecycle cleanup destroys history and does not allocate refunds
 
@@ -179,7 +179,7 @@ No P0 incident was established. This does not imply safe production operation. P
 
 **Risk:** Etch/Bricks can query core posts, but useful match details have no standard REST schema; builder-specific ad hoc access would duplicate policy. Future renames/table moves have no version/checkpoint/reconciliation mechanism.
 
-**Remediation:** publish allowlisted typed editorial data and shared query helpers, keep sensitive data private; implement explicit resumable schema/data migrations and legacy adapters only when required. Preserve existing CPT/meta/SKU identifiers during the first phases.
+**Remediation:** publish allowlisted typed editorial data and shared query helpers, keep sensitive data private; establish versioned database migrations for future production upgrades. Redesign CPT/meta/internal contracts for the clean installation without legacy adapters or aliases.
 
 ### A17 — P2: unbounded queries and read-time work limit scale
 
@@ -195,7 +195,7 @@ No P0 incident was established. This does not imply safe production operation. P
 
 **Risk:** a newly activated sale is shown as active in admin but is absent from the purchase dropdown until separately published. No end-to-end execution was performed; this is a verified mismatch between creation and query conditions.
 
-**Remediation:** define the distinction between editorial publication and sales activation, make the workflow explicit and test activation through product selection. Do not silently publish existing drafts during migration.
+**Remediation:** define the distinction between editorial publication and sales activation, make the new workflow explicit and test activation through product selection.
 
 ### A19 — P3: minor consistency and packaging debt
 
@@ -223,9 +223,15 @@ Holder names, order links, credentials and inspector IDs/timestamps are personal
 | Etch / Bricks | Core match CPT/taxonomy REST discovery, direct WP post/meta access possible | Neither builder installed/tested; no business logic depends on either today |
 | PDF/QR/camera | Bundled rendering/scanning paths | QR capacity defect confirmed statically; no rendering/mobile camera validation |
 
-## Existing functionality to preserve
+## Useful existing code and concepts to preserve
 
-Keep the single-plugin bootstrap and small modules; shared Norwegian club menu/settings; automatic SKU discovery and WooCommerce order/payment ownership; holder arrays and match/season order snapshots; private editorial ticket administration while legacy data exists; explicit sales activation and legacy activation-key reading; manual PDF/QR tools as recoverable operational actions; authenticated scanner, duplicate warning and deliberate override concept. Improve these incrementally with characterization tests. The separate sale snapshot was intended to survive reimports and is valuable historical information even when its linking strategy must change.
+Reuse the small-module bootstrap concept, shared Norwegian menu/settings, WooCommerce SKU discovery where still appropriate, WooCommerce ownership of orders/payments, validated holder arrays, purchase snapshots, nonce/object-permission checks and escaped PHP output. Manual artifact tools and scanner warnings/override concepts may be reused after security/integrity tests. The sale snapshot illustrates why historical purchase details matter; it does not justify retaining the old sale CPT or hash linking.
+
+No production data or 0.1.0 compatibility must be preserved. Choose new English CPT/meta/API identifiers and authoritative transactional stores as needed; omit old ticket CPT duplication, activation aliases, backfills and transitional adapters. Preserve all findings A01–A19 as verified baseline defects; replacements must satisfy their security/correctness requirements before use. Findings are not closed merely because old code is disabled.
+
+## Implementation direction after owner confirmation
+
+The revised roadmap begins with architecture, installation, permissions, tests and CI, including disabling unsafe old workflows at server-side registration/entry points. Replace affected modules directly rather than scheduling temporary repairs to discarded import/QR/scanner code. Keep unfinished workflows inaccessible until tested replacements are enabled. This documentation-only PR does **not** disable any existing code: the unchanged 0.1.0 build remains unsafe for deployment or real transactions. Future production upgrades require ordered versioned database migrations from the first clean release.
 
 ## Missing functionality against the platform goals
 
@@ -249,11 +255,11 @@ Absence here means absent from this repository's implementation, not necessarily
 - No live imports, checkouts, payment/refund requests, database mutations or production probes were performed.
 - Documentation-only diff and relative links are checked before commit; these checks do not validate plugin behavior.
 
-## Owner decisions and unverified assumptions
+## Owner decisions and remaining clarification
 
-Resolve these before dependent implementation; none is silently assumed:
+The clean-install/builder direction is resolved below. Clarify remaining decisions before dependent implementation; none is silently assumed:
 
-1. Does any production/staging data exist, what versions/extensions/builders are deployed, and what backup/restore access is available? See both migration paths in the architecture.
+1. **Resolved:** no production data exists and the website starts on clean WordPress; Etch is selected, with Bricks remaining viable through standard interfaces. Confirm supported WordPress/PHP/WooCommerce/builder versions and hosting/backup tooling for future production operations.
 2. Which teams/competitions/home and away matches are in scope? What is the approved FIKS source, stable identity contract, polling rate and right to use/cache it? Real response samples are needed.
 3. What is the club's canonical timezone, season boundary, admission window, re-entry policy and eligible season-pass match set? How are postponed/cancelled fixtures treated commercially?
 4. Should paid processing orders issue tickets, or only completed orders? How should partial refunds select holders, transfers/name changes work and passes be revoked/reactivated?

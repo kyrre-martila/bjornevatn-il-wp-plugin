@@ -1,6 +1,6 @@
 # Proposed target architecture
 
-Status: proposal, not implemented by this PR. Read [AUDIT.md](AUDIT.md) for verified current behavior and owner decisions; [ROADMAP.md](ROADMAP.md) defines incremental delivery. Existing implementation and identifiers are the starting point. No production-data state is assumed.
+Status: proposal, not implemented by this PR. Read [AUDIT.md](AUDIT.md) for verified current behavior and owner decisions; [ROADMAP.md](ROADMAP.md) defines incremental delivery. The owner confirmed on 2026-12-05 that no production data exists and the website will use a clean WordPress installation. Useful existing code is a starting point; 0.1.0 schemas, CPT identifiers, metadata and internal APIs are not compatibility contracts. Etch is the selected website builder; Bricks must remain viable through standard WordPress interfaces.
 
 ## Principles and module boundaries
 
@@ -19,7 +19,7 @@ Remain one modular WordPress plugin with a small bootstrap and explicit hook reg
 | Rental | Resource/rule configuration, availability, booking holds and conflict-safe state changes | Core; WooCommerce bridge for paid bookings |
 | Administration | Club menu, scoped editorial/operational screens, diagnostics and job health | Available module APIs; optional WooCommerce status |
 
-Teams/matches/sponsors/public data must work when WooCommerce is absent. Disable only dependent commerce actions with useful Norwegian diagnostics. Public data must not query ticket holders or scan tables. Admission uses entitlement services rather than constructing its own payment rules. Modules register their own hooks through the bootstrap; migrate existing functions behind compatible entry points before removing anything.
+Teams/matches/sponsors/public data must work when WooCommerce is absent. Disable only dependent commerce actions with useful Norwegian diagnostics. Public data must not query ticket holders or scan tables. Admission uses entitlement services rather than constructing its own payment rules. Modules register their own hooks through the bootstrap. Reuse audited code where useful, but replace unsafe modules directly without compatibility wrappers for 0.1.0.
 
 ## Proposed directory structure
 
@@ -29,7 +29,7 @@ Introduce directories only when the corresponding module is changed; do not move
 bjornevatn-il-wp-plugin.php          # minimal bootstrap and plugin metadata
 includes/
   class-plugin.php                  # explicit module loading
-  constants.php                     # preserve legacy identifiers initially
+  constants.php                     # shared identifiers for the new model
   core/                            # capabilities, migrations, time, diagnostics
   teams/                           # registration, fields, validation, queries
   matches/                         # registration, source adapter/parser, sync, queries
@@ -41,7 +41,6 @@ includes/
   admission/                       # validation, atomic storage, scanner endpoints
   rental/                          # rules, availability, reservations
   admin/                           # menu, settings and operational screens
-  legacy/                          # only adapters still needed by real consumers
 assets/js/                         # scanner/admin scripts, no domain authority
 lib/                               # runtime vendor distribution, tracked licenses
 languages/
@@ -54,7 +53,7 @@ Existing files can remain until a scoped PR benefits from moving them. Composer 
 
 ## Data models and relationships
 
-Names below are proposed English technical identifiers, **not schema changes or promises of final table/field names**. Existing Norwegian CPT/meta keys remain supported during transition.
+Names below are proposed English technical identifiers, **not schema changes or promises of final table/field names**. Choose coherent English CPT/meta identifiers for the clean installation; no aliases or imports for 0.1.0 are required. Final names are agreed in each schema PR and documented for website consumers.
 
 ### Editorial content: CPTs and registered metadata
 
@@ -64,8 +63,8 @@ Names below are proposed English technical identifiers, **not schema changes or 
 | Team staff | Initially validated structured team meta: stable row key, role (coach/administrator), name, optional WP user ID, phone/email and per-field visibility | Multiple people per team; do not require a login for every contact. If cross-team shared contact editing becomes a real need, evaluate a private contact entity then. |
 | Training rule | Structured team meta: weekday, local start/end time, location, valid-from/to and timezone | Small recurring editorial schedules; define overnight/overlap/exception behavior before implementation. Generate occurrences for a bounded date range, respecting Oslo DST rather than adding 24-hour UTC offsets. |
 | Spond | Team meta for group code/invitation URL with explicit publication policy | Store private by default; publish only approved fields. No implied synchronization with Spond. |
-| Match | Retain `fotballkamp`: home/away source labels, club-team associations, kickoff UTC (nullable for TBD), source timezone, venue, competition/season, fixture status, source revision/last seen, priority, hero override | Editorial CPT retains WP ID across updates and supports builder queries. Team mappings use local IDs and source team identities where available; allow unknown mapping pending review. |
-| Match sale | Retain `billettsalg_kamp` initially: canonical match ID, explicit sales state/window and historical display snapshot | Avoid breaking orders/tickets. Later decide whether it remains a separate offer or becomes settings on a match; migrate only with a clear need. |
+| Match | New `bil_match` CPT: home/away source labels, club-team associations, kickoff UTC (nullable for TBD), source timezone, venue, competition/season, fixture status, source revision/last seen, priority, hero override | Editorial CPT retains WP ID across updates and supports builder queries. Team mappings use local IDs and source team identities where available; allow unknown mapping pending review. |
+| Match sales configuration | Validated match metadata for explicit sales state/window and WooCommerce product association; immutable purchase details captured on order items | No separate sale CPT is needed solely to survive destructive reimports. Canonical match identity survives synchronization; introduce a separate offer entity only if actual commercial requirements justify it. |
 | Season | Initially bounded plugin settings for identifier, label, validity, presale window and explicit eligible-match rule | A settings model is sufficient unless separate editorial season pages/workflows become necessary. Do not identify seasons solely by the server's current year. |
 | Sponsor | New `bil_sponsor` CPT: name, logo attachment, website URL, tier, valid-from/to, display order | Editorial data, optional tier taxonomy if editors need shared tier management. Public query applies validity and publication policy. |
 | Rental resource/rules | Start with one configurable clubhouse resource and validated settings for prices/windows/buffers | Avoid a generic resource platform until multiple resources are confirmed. Reservations are transactional, not editorial posts. |
@@ -79,13 +78,13 @@ Postmeta cannot enforce uniqueness over holder slots, match admissions or overla
 | Table concept | Keys / fields | Invariants |
 | --- | --- | --- |
 | External match identity | source namespace, immutable external match ID, local match post ID, last source revision | UNIQUE `(source, external_id)` and a deliberate rule for one-to-one mapping. Prevent concurrent upserts from creating two canonical posts; reserve identity and reconcile interrupted creation. A tiny mapping table preserves editorial CPT benefits while enforcing external uniqueness. |
-| Entitlement | internal ID, legacy ticket post ID if any, order/item IDs, holder index/name, type, match or season reference, state, token hash, timestamps | UNIQUE `(order_item_id, holder_index)` for new issuance; UNIQUE credential hash. Match tickets point to one canonical match; passes refer to a defined season/eligibility rule. Preserve legacy references without inventing order-item links. |
+| Entitlement | internal ID, order/item IDs, holder index/name, type, match or season reference, state, token hash, timestamps | UNIQUE `(order_item_id, holder_index)` for new issuance; UNIQUE credential hash. Match tickets point to one canonical match; passes refer to a defined season/eligibility rule. Use one authoritative entitlement store from its first release; no duplicate ticket CPT storage. |
 | Artifact/delivery state | entitlement ID, artifact kind/version, storage key, status, attempt/error metadata, delivery state | Unique work key per entitlement/kind/version; retries resume without issuing another entitlement. Keep raw credentials/artifact access private. A small entitlement-row state may suffice initially; separate rows only when multiple versions/attempt tracking require them. |
 | Accepted admission | entitlement ID, canonical match ID, accepted-at UTC, inspector ID | UNIQUE `(entitlement_id, match_id)` as the final duplicate barrier; no check-then-write acceptance. |
 | Admission attempt | entitlement reference when known, match ID, timestamp, inspector, outcome, override reason/actor | Append-only history, including rejected/overridden attempts. Redact raw codes; define retention. Overrides do not silently remove the original accepted-admission constraint. |
 | Reservation | resource ID, start/end UTC, local timezone, state, hold expiry, Woo order/item IDs, price/rule snapshot | No overlapping blocking intervals for one resource; lock a stable resource row for overlap check + insert/update in one transaction. A unique start time alone is insufficient. |
 
-Keep the legacy ticket CPT readable/administerable until migration is reconciled; the transactional entitlement becomes admission authority only after a controlled cutover. Do not maintain two competing write authorities indefinitely. Use explicit services for state transitions so classic checkout, Store API, admin and jobs enforce the same rules.
+Use the entitlement table as the single authority for ticket administration and admission. Do not create a parallel ticket CPT or legacy-code mapping. Use explicit services for state transitions so classic checkout, Store API, admin and jobs enforce the same rules.
 
 ## Key workflows
 
@@ -103,7 +102,7 @@ Do not derive external identity from date, opponent or a local post ID. If the c
 
 ### Checkout, issuance, artifacts and refunds
 
-Classic and Store API adapters validate match/season selection, published/active eligibility, sale window and exact holder count against quantity using common logic. Recheck at order creation/payment transition. Save machine-readable order-item snapshots and retain existing display metadata for backward compatibility. Agree how cart quantity edits acquire missing holder names.
+Classic and Store API adapters validate match/season selection, published/active eligibility, sale window and exact holder count against quantity using common logic. Recheck at order creation/payment transition. Save machine-readable order-item snapshots and Norwegian display labels using the new documented schema. Agree how cart quantity edits acquire missing holder names.
 
 WooCommerce remains responsible for pricing totals, tax, payment, orders and refunds. Define issuance eligibility using agreed paid/status rules; retryable callbacks reserve unique holder slots and persist entitlement state. Same-name holders remain distinct. Do not use generated flags as the only duplicate barrier.
 
@@ -153,30 +152,26 @@ Proposed capabilities, assigned through explicit role setup/migrations rather th
 
 Example capabilities: `bil_manage_settings`, `bil_sync_matches`, `bil_manage_tickets`, `bil_scan_tickets`, `bil_override_admission`, `bil_manage_rentals`, plus mapped CPT edit/publish/read capabilities. These are proposed names. Install defaults deliberately, check capabilities on every entry point and object, never equate a nonce with permission, and do not automatically grant inspectors `manage_options`. WooCommerce roles/capabilities continue governing orders/refunds. Owner must decide team ownership and contact publication rights.
 
-## Migration strategy
+## Installation and future versioned migrations
 
-### Shared preconditions
+The owner has confirmed a clean WordPress installation with no production data. Install the new CPTs, metadata schemas, capabilities, configuration and transactional tables directly. There is no 0.1.0 data import, legacy identifier aliasing, backfill, migration report, transitional adapter or dual-storage requirement. Development fixtures are disposable and clearly separated from real data; resets of a shared environment still require explicit authorization.
 
-Inventory site versions, all existing posts/meta/options, products/SKUs, order-item metadata, ticket codes/files/scans and external consumers. Establish a tested backup/restore and staging rehearsal. Introduce separate schema/data version options, resumable batches/checkpoints, dry-run counts and reconciliation reports. A plugin version bump is not a migration mechanism by itself. Avoid long migrations on ordinary page loads.
+Establish versioned database migrations in the foundation phase **before** production use:
 
-### If no production data exists
+- Track installed schema/data versions separately from plugin version; numbered ordered migrations define prerequisites and advance the stored version only after successful completion. Clean install creates the latest supported schema deterministically.
+- Make installation and upgrade re-entry safe; prevent concurrent installers, detect unsupported database/engine prerequisites and expose actionable Norwegian diagnostics. Failed/incomplete upgrades must not enable affected mutation endpoints. Never run destructive work as an incidental public GET or list view.
+- Test clean installation, repeated installation, upgrade from each supported released schema and failure/retry recovery. Add bounded resumable batches only when a future real migration needs them, rather than building a general migration framework now.
+- Once production launches, protect released data contracts. Each future schema/data change documents forward steps, backup/restore and rollback or forward-recovery limits, including orders/scans written during an upgrade. Reverting files alone is not a safe rollback after new writes.
+- Deactivation/uninstall must not erase club, financial or admission records automatically. Data deletion is a separately authorized operation. Decide/test multisite support before advertising it.
 
-After owner confirmation, install new transactional schemas and editorial registrations on a clean staging database, seed only approved configuration and run acceptance tests. Existing development data can be migrated or reset **only with explicit authorization**. Keep current identifiers/adapters where they simplify continuity; do not carry a complex migration layer for data that is confirmed absent.
+## Safe development of replacements
 
-### If production data exists (or remains unknown)
+The current bootstrap registers unsafe legacy workflows. The first implementation phase must stop loading/registering the old importer, automatic product setup, issuance/cleanup, PDF/QR generation and scanner mutation routes while replacements are incomplete. Remove or server-side gate their hooks, jobs, direct action/AJAX/REST entry points and admin links; hiding menus alone is insufficient. Do not repair discarded workflows merely to keep them running.
 
-1. Take protected backups including uploads; inventory duplicates, orphan sale/source links, same-name holder under-issuance and missing order items. Preserve current behavior until the new path is proven in staging, except separately authorized urgent safety fixes.
-2. Add new schema/fields without destructive renames. Keep CPT/meta/SKU constants and legacy activation aliases readable. Preserve local match/sale/ticket IDs and public URLs where practical.
-3. Map existing fixtures to external identities with explicit confidence. Name/time hashes are hints only; postponed/ambiguous matches go to human review. Do not reconnect sold tickets automatically to a different fixture.
-4. Backfill entitlements retaining legacy ticket ID, code, artifact references and scan summaries. Recover order-item/holder slots only from reliable evidence; repeated names and incomplete history require review. Legacy global scan counts cannot be invented into match-specific histories; preserve them as legacy summaries.
-5. Validate counts, commercial linkage, unique constraints and private-file access in a report. If duplicate legacy codes exist, plan credential replacement/delivery without silently invalidating other holders. Move artifacts to protected storage and retire old public paths/caches under an agreed plan.
-6. Cut over issuance/admission to one authority during a controlled window or with explicit feature gating. Reconcile callbacks received during migration and prevent dual issuance. Keep read-only legacy adapters until all consumers are moved.
-7. Retain rollback instructions and old data until reconciliation is signed off. Once real scans/orders are written to the new model, rollback must reconcile those writes; reverting plugin files alone is unsafe. A restore must not discard legitimate post-backup payments.
-
-Uninstall/deactivation must not erase club, financial or admission data automatically. Data deletion is a separate documented operation. Each migration PR specifies forward/rollback behavior, batch recovery, multisite assumptions and tests; multisite support is not assumed until chosen/tested.
+Register each replacement only when its tests and permissions pass, with one authoritative implementation per workflow. Incomplete commercial/admission/rental modules remain unavailable on shared development/staging and website-only builds; any synthetic test helpers are isolated to explicit test environments. Test direct requests, scheduled callbacks and WooCommerce status events to prove old paths cannot run accidentally. This is a requirement for the next foundation PR, **not a change implemented by this documentation PR**. The unchanged 0.1.0 plugin must not be deployed as the safe foundation in the meantime.
 
 ## Trade-offs and decisions
 
-CPTs preserve familiar editing and builder integration but cannot guarantee transactional uniqueness. A few purpose-specific tables add migration burden while solving concrete issuance/admission/booking races; they do not justify replacing all editorial storage. Keeping the sale snapshot initially reduces commercial migration risk but requires explicit rules for displaying current fixture details versus historical purchase details. Structured staff/training meta keeps the first team register small; shared contacts or complex exceptions may later justify separate entities.
+CPTs preserve familiar editing and builder integration but cannot guarantee transactional uniqueness. A few purpose-specific tables add migration burden while solving concrete issuance/admission/booking races; they do not justify replacing all editorial storage. Match-level sales settings avoid an unnecessary sale CPT; immutable WooCommerce purchase snapshots still preserve historical commercial details separately from the current fixture display. Structured staff/training meta keeps the first team register small; shared contacts or complex exceptions may later justify separate entities.
 
-WP-Cron and WooCommerce scheduling avoid extra infrastructure but depend on hosting execution and monitoring. Live feed identity, supported versions, role assignments, public contact/Spond policy, season/re-entry/refund rules, hero precedence, rental rules and production data status remain owner decisions listed in the audit. None of these proposals establishes tested compatibility or authorizes schema changes in this documentation PR.
+WP-Cron and WooCommerce scheduling avoid extra infrastructure but depend on hosting execution and monitoring. Live feed identity, supported versions, role assignments, public contact/Spond policy, season/re-entry/refund rules, hero precedence and rental rules remain owner decisions listed in the audit. None of these proposals establishes tested compatibility or authorizes schema changes in this documentation PR.

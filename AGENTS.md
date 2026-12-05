@@ -2,7 +2,7 @@
 
 ## Scope and sources of truth
 
-This repository is `kyrre-martila/bjornevatn-il-wp-plugin`, a single modular WordPress plugin for Bjørnevatn IL. Treat current code and stored identifiers as a valuable foundation. Read `docs/AUDIT.md`, `docs/ARCHITECTURE.md` and `docs/ROADMAP.md` before platform work. The architecture/roadmap are proposals, not evidence that features exist or blanket authorization to implement all phases.
+This repository is `kyrre-martila/bjornevatn-il-wp-plugin`, a single modular WordPress plugin for Bjørnevatn IL. Reuse useful audited code. The owner confirmed no production data and a clean WordPress installation; 0.1.0 identifiers, schemas and internal APIs may be redesigned without compatibility layers. Read `docs/AUDIT.md`, `docs/ARCHITECTURE.md` and `docs/ROADMAP.md` before platform work. The architecture/roadmap are proposals, not evidence that features exist or blanket authorization to implement all phases.
 
 For each task inspect actual code, hooks and consumers; do not rely on README/old PR claims. Keep the requested PR scope small. Documentation-only tasks must not modify application code, schemas, dependencies or functionality. Do not rewrite/restructure the application as an incidental cleanup. Record owner-dependent decisions and make progress on independent work without inventing requirements.
 
@@ -37,13 +37,18 @@ Run existing checks and checks appropriate to changed behavior. PHP lint is not 
 
 Before declaring WooCommerce support, test classic and block/Store API paths, HPOS authoritative storage with sync disabled/enabled and legacy order storage on the agreed version matrix. Test activation without WooCommerce. Verify Etch and Bricks through shared standard data contracts on actual selected versions before claiming builder compatibility.
 
-## Migrations and backward compatibility
+## Clean installation and future upgrades
 
-- Never assume production data exists or is absent. Inventory and document both clean-install and existing-data paths until confirmed.
-- Preserve existing CPT/meta/option names, SKUs, post IDs, order-item snapshots, ticket codes and external interfaces where practical. Existing Norwegian storage identifiers are legacy contracts, despite the English naming convention for new code.
-- Schema/data changes require explicit versioning, resumable bounded batches, dry-run/reconciliation output, backup/restore and rollback/recovery instructions. Reverting files alone is not a rollback after new orders/scans.
-- Separate additive schema, backfill, authority cutover and destructive cleanup when feasible. Never silently map ambiguous legacy matches/holders; report them for review. Do not fabricate per-match scan history from global counters.
-- Deactivation/uninstall must not erase data automatically. Destructive cleanup needs explicit task authorization and a documented retention/migration plan.
+- The clean-install decision is confirmed; do not reopen production-data uncertainty or add 0.1.0 adapters, alias fields, backfills, dual storage or migration reports. Choose coherent English identifiers and one authoritative store per domain. Preserve useful code, not obsolete storage contracts.
+- Establish ordered versioned database migrations, installed-version tracking, safe repeat installation and upgrade failure/retry tests in the foundation phase. Add resumable batches only when a concrete future upgrade needs them.
+- After production launch, preserve released data/API contracts or provide an explicit versioned upgrade. Document backup/restore and rollback/forward-recovery limits for real upgrades; reverting files alone is not a rollback after new orders/scans.
+- Do not reset shared development data without task authorization. Deactivation/uninstall must not erase data automatically; deletion requires explicit authorization and a retention plan.
+
+## Safe replacement development
+
+The first implementation PRs must disable registration of unsafe old importer, product setup, issuance/cleanup, artifact and scanner workflows while replacements are developed. Gate server entry points, scheduled jobs and WooCommerce callbacks as well as admin links; menu hiding alone is insufficient. Verify direct requests/callbacks cannot invoke old behavior. Do not spend temporary repair PRs on modules that will be replaced before production.
+
+Enable each replacement only after its permission/integrity acceptance criteria pass. Keep incomplete commerce, admission and rental paths unavailable in website-only/shared builds, with synthetic helpers restricted to explicit test environments. The documentation PR itself must not implement these changes and does not make unchanged 0.1.0 safe to deploy.
 
 ## Documentation and future Codex tasks
 

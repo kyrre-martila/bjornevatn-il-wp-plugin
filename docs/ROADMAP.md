@@ -1,112 +1,128 @@
 # Development roadmap
 
-This is a proposal for small, independently reviewable PRs after the documentation audit. No feature, refactor or schema change belongs in the audit PR. Finding IDs refer to [AUDIT.md](AUDIT.md); target design is in [ARCHITECTURE.md](ARCHITECTURE.md).
+Revised 2026-12-05 following confirmed owner decisions: no production data exists and the website starts on a clean WordPress installation. Redesign schemas, CPT identifiers, metadata and internal APIs directly, reusing useful code without maintaining 0.1.0 compatibility. No legacy adapters, backfills, dual storage or transitional migration reports are needed. Versioned database migrations are required for **future production upgrades** from the first new release.
 
-## Phase 0 — Establish evidence and stop destructive refresh
+This remains a documentation-only PR. All implementation below belongs in subsequent independently reviewable PRs. Finding IDs reference [AUDIT.md](AUDIT.md); target boundaries/storage are in [ARCHITECTURE.md](ARCHITECTURE.md). All verified findings and security requirements remain applicable to replacement acceptance.
 
-**Priority:** first; A01/A06 and deployment uncertainty. Team/public-interface work may start independently after its schema decisions are agreed. Do not wait for all commerce work to build the website.
+## Website parallel development
+
+Phases 1–5 are the priority path for the website; they have no ticketing/payment dependency. Agree draft team/match/sponsor field contracts, privacy exclusions, representative JSON/query examples and clearly synthetic development fixtures in Phase 1. Refine them alongside Phases 2–4 so website layout/components can proceed in parallel. These are design/test fixtures, not production endpoints or a legacy adapter. Deliver production public queries, dynamic hero resolution and Etch integration in Phase 5. Sponsor work can proceed after foundation conventions are established while match-source verification continues. Keep contract changes coordinated with website developers; do not require commerce or rental completion for an editorial website release.
+
+## Phase 1 — Technical foundation, modular architecture and installation
+
+**Dependencies:** agree maintained PHP/WordPress/WooCommerce targets, initial editorial contracts and role responsibilities. A15/A16 establish the missing testing/installation baseline; A01–A14/A18 require containment before incomplete code is shared.
 
 | PR | Scope / dependencies | Acceptance criteria |
 | --- | --- | --- |
-| 0.1 | Test bootstrap, source/parser fixtures and supported-runtime decision | A runnable WP/PHP test command and CI execute on agreed versions; no-Woo activation smoke test; fixtures cover failed/empty/malformed import; existing behavior characterized without claiming it is correct. Record production-data inventory and backup plan before migrations. |
-| 0.2 | Minimal importer safety fix (A01/A14), depends on 0.1 | No record deletion on failed fetch, malformed response or incomplete parse; valid empty response distinguished from failure; bounded WP HTTP request and useful admin error; tests demonstrate existing data survives. Keep existing IDs/data where possible without bundling the full sync redesign. |
-| 0.3 | QR capacity/error fix (A06), depends on 0.1 | Current match/season codes and long representative IDs render and decode correctly; failure produces a recoverable error; missing GD is diagnosed; no unrelated QR-library rewrite. |
-| 0.4 | Scanner output and artifact safety containment (A07/A12), separate from schema redesign | Dynamic scanner values use safe text rendering with browser checks; document actual upload accessibility, protected-delivery transition and legacy-file remediation. No privacy claim until direct-file access is tested. If artifact migration is substantial, split it into a subsequent PR with its own inventory/rollback plan. |
+| 1.1 | Explicit module bootstrap and containment of unsafe old workflows | Stop registering old importer, product auto-setup, ticket issuance/cleanup, artifact generation and scanner mutation hooks/jobs/routes. Server-side gates cover direct action/AJAX requests, scheduled invocation and Woo callbacks, not just menus. Incomplete modules remain unavailable; no accidental purchases/scans/imports on shared builds. Tests prove old entry points cannot mutate data. Reuse useful helpers without temporary repairs to discarded modules. |
+| 1.2 | Clean installer and ordered versioned migrations, depends on 1.1 | New identifiers/schema contracts documented; fresh install reaches latest schema deterministically; repeated/concurrent install is safe; failed migration does not advance version or enable affected writes; failure/retry and future version-step fixtures pass. Installed schema version distinct from plugin version. No 0.1.0 imports/aliases/backfills. |
+| 1.3 | Permissions and shared Norwegian administration | Explicit CPT/action capabilities installed deliberately; direct URL/endpoint/object tests reject unauthorized access; inspectors never need settings privileges. Editorial modules activate without Woo; commerce prerequisites diagnosed and unavailable actions remain gated. |
+| 1.4 | Automated test harness and CI | Runnable documented PHP/WP test command, PHP/JS syntax/static checks and focused integration suites execute in CI on agreed versions; clean install/no-Woo/containment tests run. Document local setup and exact commands. This may be delivered alongside 1.1 so containment is tested from its first PR. |
+| 1.5 | Website data contract design and synthetic fixtures | Team, staff visibility, training, Spond, match, sponsor and media field proposals reviewed; bounded query/response examples and nonpersonal fixtures let website components start. No false runtime/Etch compatibility claims; fixtures cannot be mistaken for live synchronized data. |
 
-**Exit:** destructive import regression is covered, failures are visible and deployment/runtime unknowns are documented. P1 commerce/admission risks remain release blockers for those workflows, even while public website work proceeds.
+**Exit:** a safe modular foundation with repeatable installation, permission checks, tests and CI. The unchanged 0.1.0 plugin is not a deployable safe foundation. No functionality/schema changes are made by the documentation PR itself.
 
-## Phase 1 — Team register and public website contract
+## Phase 2 — Team register, staff, training, Spond and images
 
-**Priority:** highest feature work; can run in parallel with Phase 2 source investigation. Dependencies: owner decisions on editorial fields, privacy and supported versions; Phase 0.1 harness.
-
-| PR | Scope | Acceptance criteria |
-| --- | --- | --- |
-| 1.1 | Team CPT, capabilities, descriptions and media | Editors can manage team title/description/featured and dedicated hero images using WP APIs; role/direct-URL tests pass; private fields do not leak; works without WooCommerce. Existing CPTs/data unchanged. |
-| 1.2 | Multiple coaches/admins and contact/Spond visibility | Multiple stable staff rows, individually controlled contact fields and approved invitation fields; validation and unauthorized-edit tests; public projection excludes every hidden field. |
-| 1.3 | Recurring training rules with validity | Bounded occurrence queries respect valid periods, timezone and agreed exception/overnight rules; DST/boundary fixtures pass; Norwegian editor labels. |
-| 1.4 | Versioned public team/match query contract and fixtures | Typed schemas/examples, bounded pagination/order and privacy filtering; stable development fixtures allow website development before live sync; contract tests reject invalid filters and ensure no private data. Clearly mark fixture data as development-only. |
-| 1.5 | Etch and Bricks integration verification | Same team/detail/upcoming-fixture data can be rendered through standard interfaces in agreed versions; record actual smoke-test evidence and any adapter limitations; no business rules in builder templates. Depends on 1.4 and Phase 2.1 schema agreement, not ticketing. |
-
-**Exit:** website developers can build team pages and fixture components against a documented stable contract. Training/staff PRs can be reviewed independently; do not defer the entire public contract until every team field is complete.
-
-## Phase 2 — Stable match identity and non-destructive synchronization
-
-**Priority:** alongside Phase 1. Dependencies: 0.2, actual upstream fixtures/identity/access decisions, production-data inventory. Coordinate match schemas with 1.4.
+**Dependencies:** Phase 1 installation/permissions/test conventions and owner publication/training decisions. Share field changes with the website contract work immediately.
 
 | PR | Scope | Acceptance criteria |
 | --- | --- | --- |
-| 2.1 | Source contract/parser and canonical match fields (A02/A13) | Document verified external ID semantics and approved endpoint; fixtures include UID, UTC/TZID, folding/escaping, TBD/invalid times, cancellation and reschedule cases supported by source. Unsupported payloads fail explicitly. If stable identity cannot be verified, block production automation and document the dependency. |
-| 2.2 | Unique identity mapping + migration dry run | Versioned additive schema and resumable mapping; repeated identities cannot create two local matches concurrently; ambiguous legacy hashes produce a review report; no sold match silently remapped. Clean-install and existing-data migration tests. |
-| 2.3 | In-place upsert and cancellation/reschedule policy | Repeated feed preserves WP IDs, local media/priority/overrides, team associations and sale links; time changes update same fixture; cancellations retain history; failed/partial fetch keeps last good set. Depends on 2.1/2.2. |
-| 2.4 | Scheduled sync, locking/retries and diagnostics | Manual/scheduled entry points share logic; overlapping workers safe, stale lock recovery tested; bounded retries/backoff; last-success/error/count visible; hosting execution documented; valid empty feed not destructive. |
-| 2.5 | Team mapping, upcoming queries, priority and hero resolver | Unknown/ambiguous mappings visible for editor review; public queries exclude cancelled/past by agreed rules, use deterministic bounded order and correct timezone; hero fallback tested. Depends on 1.1/1.4 and 2.3. |
-| 2.6 | Sale reconciliation adapter | Existing sale/order snapshots survive; current fixture link resolves after reimport/reschedule; deactivated/unpublished/past sale behavior agreed and tested; legacy activation aliases remain readable. |
+| 2.1 | Team CPT and editorial images | Team title/description, featured image and dedicated hero attachment editable through WP APIs; role/direct-URL checks pass; valid attachment/type checks; no Woo dependency. New English identifiers documented. |
+| 2.2 | Multiple coaches/administrators and contact visibility | Stable staff rows, validated phone/email and per-field visibility; unauthorized editing rejected; hidden contacts excluded from public-ready projections/tests. A login is not required for every contact. |
+| 2.3 | Recurring training schedules | Weekday/local time/location with validity periods; bounded occurrence generation handles agreed DST, overnight/exception and boundary behavior; invalid ranges rejected. |
+| 2.4 | Spond group codes and invitation links | Validate code/URL and explicit publication choice; private by default until approved; visibility tests prevent disclosure in schemas, caches and public projections. No Spond synchronization implied. |
 
-**Exit:** public website can use real synchronized team-linked fixtures without relying on commercial modules. No delete-and-recreate import remains. Source health and ambiguity are visible to operators.
+**Exit:** website team content can be populated on the clean installation; representative team fixtures and documented field contracts are available before final Etch integration.
 
-## Phase 3 — Transactional ticket issuance and WooCommerce lifecycle
+## Phase 3 — Reliable match synchronization and team mapping
 
-**Priority:** required before relying on expanded paid ticket sales. Dependencies: Phase 0 harness, canonical match identity/sales adapter, owner issuance/refund/privacy policies. Split migrations from behavioral cutover.
+**Dependencies:** foundation, Phase 2 team IDs, actual source samples and upstream access/identity decisions. Source investigation can start alongside team development; do not enable live synchronization until stable identity is verified. Resolves A01/A02/A13/A14/A17 in the replacement.
+
+| PR | Scope / dependencies | Acceptance criteria |
+| --- | --- | --- |
+| 3.1 | Approved source contract/parser and canonical match model | Verified immutable external identity and endpoint usage; fixtures cover supported UID, UTC/TZID, folded/escaped fields, TBD/invalid times, cancellation/reschedule semantics. Unsupported or partial data fails visibly. New canonical match CPT/meta registered; no hash-based legacy mapping. Block production automation if stable identity cannot be established. |
+| 3.2 | Unique source identity and non-destructive upsert, depends on 3.1 | Database-enforced source identity uniqueness; repeated/concurrent imports preserve one local match ID; interrupted creation recoverable. Failed/empty-invalid/partial responses retain last good data. Reschedules/cancellations update state in place; local media/priority/overrides survive. Valid empty feeds distinguished from transport/parser failure; no deletion inferred from absence without a verified contract. |
+| 3.3 | Team mapping and editor review, depends on 2.1/3.2 | Stable local team association using source identity; unknown/ambiguous mappings visible, never silently assigned by name/time. Reimport preserves deliberate mapping overrides. |
+| 3.4 | Scheduled/manual synchronization and diagnostics | Same service used by both; bounded HTTP calls, source lock ownership/stale recovery, overlapping-worker tests, retries/backoff and redacted errors. Last attempt/success/count visible; hosting scheduler setup documented. |
+
+**Exit:** fixtures are reliable, team-linked and queryable without commerce. Destructive import and source-identity defects are resolved in the new service, not patched in an obsolete importer.
+
+## Phase 4 — Sponsor register
+
+**Dependencies:** Phase 1 editorial/permission conventions and agreed sponsor publication/tier rules. Can proceed while Phase 3 source work continues.
 
 | PR | Scope | Acceptance criteria |
 | --- | --- | --- |
-| 3.1 | Entitlement schema, unique credentials and migration report (A04/A05/A16) | Unique item/holder slots and credential hashes; clean install, repeat/interrupt/resume tests; legacy code/ID preservation and ambiguity reporting; backup and rollback instructions. No accidental dual authority. |
-| 3.2 | Idempotent issuance and recovery | Repeated and simultaneous callbacks issue exactly one entitlement per paid holder slot; same-name holders on same/different lines remain distinct; quantity/missing metadata and partial-write failures tested; correct status/payment rule documented. |
-| 3.3 | Classic cart/checkout validation | Required published/active match/season and holder count rechecked at order creation; quantity edits, missing input, stale/deactivated selections and sale windows tested; snapshots retain current legacy keys. |
-| 3.4 | Store API/block integration | Supported block inputs/extensions feed the same validation; complete purchase test on classic and block checkout, including negative cases; no compatibility declaration ahead of tests. |
-| 3.5 | Refund/cancellation/reactivation lifecycle (A08/A09) | Full/partial refund holder allocation, cancellation, repeated events and recompletion preserve history and revoke correctly; storage-independent order deletion works with HPOS sync off/on and legacy storage. |
+| 4.1 | Sponsor CPT, media, links and tiers | Logo attachment/URL/tier validation; scoped edit/publish permissions; Norwegian forms; field contracts ready for website use. |
+| 4.2 | Agreement validity and display order | Validity boundaries/timezone and deterministic tier/order behavior defined and tested; expired/unpublished sponsors excluded according to policy; share projection fixtures with website developers. |
 
-**Exit:** issuance/refund invariants pass under both selected checkout modes and Woo order stores; generated markers are diagnostic only, not a substitute for unique constraints. Unresolved legacy ambiguities are accounted for before cutover.
+**Exit:** sponsor content can be populated before the public website integration, independent of ticketing.
 
-## Phase 4 — Protected ticket artifacts, delivery and season passes
+## Phase 5 — Public data interfaces, dynamic match hero and Etch
 
-Dependencies: Phase 3 entitlement model, privacy/retention and season eligibility decisions. Artifacts and season rules can be separate tracks after the shared model is stable.
+**Dependencies:** Phase 1 draft contracts and implemented team/match/sponsor models from Phases 2–4. Build each domain's public query as soon as its model is ready; final integration does not wait for commerce. Addresses A16 and related privacy/performance findings.
+
+| PR | Scope / dependencies | Acceptance criteria |
+| --- | --- | --- |
+| 5.1 | Typed public WordPress data interfaces | Allowlisted registered metadata/core REST or minimal versioned derived endpoints; bounded team detail, upcoming match and active sponsor queries with deterministic ordering, team/status/season filters and nullable TBD time. Private fields absent; invalid filters rejected; example responses/parameters/cache invalidation documented. |
+| 5.2 | Match website priority and dynamic hero | Owner-approved precedence (proposed match override → club-team hero → club fallback); missing images/multiple club teams handled; priority cannot change match identity/admission eligibility; media/status edits invalidate projections. |
+| 5.3 | Etch integration and builder independence | Team pages, upcoming matches, sponsors and hero render from standard shared data in the chosen Etch version; record executed smoke tests. No business/visibility logic in templates. Bricks remains viable via the same documented CPT/REST/query interfaces; demonstrate representative Bricks rendering before claiming tested compatibility, without requiring a parallel full website build. |
+
+**Exit:** real website pages can consume stable public data and dynamic imagery. An editorial release may use the applicable Phase 9 gate now; commerce/admission/rental remain unavailable until their own acceptance gates pass.
+
+## Phase 6 — Ticketing, season passes, WooCommerce, PDF and QR
+
+**Dependencies:** foundation, canonical match identity, owner payment/issuance/refund, season eligibility and privacy decisions. No sale/ticket CPT is retained solely for 0.1.0 compatibility. Resolves A04–A10/A14/A18 in the new workflows.
+
+| PR | Scope / dependencies | Acceptance criteria |
+| --- | --- | --- |
+| 6.1 | Entitlement schema and opaque unique credentials | Versioned table creation, UNIQUE item/holder slot and token hash; clean-install/retry tests. One authoritative store from first release, no legacy ticket mirror. Purchase snapshots capture historical details independently of current fixture state. |
+| 6.2 | Woo products and classic cart/checkout validation | Explicit match sales/publication/windows, product association and holder quantity validation at cart/order creation; missing/stale/deactivated/unpublished/past selections rejected per policy; quantity edits handled. No old auto-setup or generated-flag shortcut. |
+| 6.3 | Block checkout/Store API input and validation | Same domain validation as classic checkout; supported extension schema/input flow; complete and negative purchases tested in both modes. Declare compatibility only after evidence. |
+| 6.4 | Idempotent issuance and Woo lifecycle | Repeat/concurrent callbacks create exactly one entitlement per paid holder slot, including same-name holders on different/same lines; partial failures recover. Agreed paid/status trigger, full/partial holder-refund allocation, cancellation/reactivation and deletion preserve accountable history. HPOS sync off/on and Woo legacy order storage tested through Woo CRUD/hooks. |
+| 6.5 | Configurable seasons, presales and reusable passes | Explicit validity/presale/eligible-match rules; eligibility tests across multiple matches, invalid seasons, postponed/cancelled fixtures and boundaries. Actual per-match admission acceptance is delivered/tested in Phase 7. |
+| 6.6 | Protected QR/PDF generation and downloads | Capacity selected for real credential lengths and round-trip decoding; Norwegian text/fonts; authorized owner/staff download, direct unauthorized access denied. Restricted remote resources and missing-extension diagnostics; failed regeneration retains current artifact. No public bearer files. |
+| 6.7 | Retryable automatic delivery and diagnostics | QR generated before PDF when required; worker/mail/storage failures recover without duplicate entitlement or ordinary delivery; redacted actionable state shown to operators. No promise that transport success proves recipient reading. |
+
+**Exit:** tested paid fulfillment, refund/invalidation and pass eligibility across selected checkout/order stores. Purchase flows stay gated until their complete safe path exists; QR possession alone is not sufficient admission authorization.
+
+## Phase 7 — Admission control and scan history
+
+**Dependencies:** canonical matches, Phase 6 entitlements/lifecycle/pass eligibility, agreed match admission/re-entry/override policy. Resolves A03/A11/A12 in the replacement.
 
 | PR | Scope | Acceptance criteria |
 | --- | --- | --- |
-| 4.1 | Protected PDF/QR storage and authorized download (A07/A14) | Non-owner/unauthorized access rejected; legacy public paths inventoried/retired under agreed plan; regeneration failure retains old artifact; Norwegian text/media and QR decoding verified; remote resources restricted. |
-| 4.2 | Retryable generation/delivery | QR precedes PDF when required; generation and email retries do not issue extra tickets or duplicate normal deliveries; recover after worker failure; operator sees actionable redacted errors. Test missing dependencies and storage/mail failures. |
-| 4.3 | Seasons/presales and reusable passes | Explicit season validity, presale and eligible-match rules; same pass admitted once per eligible match across multiple matches, invalid elsewhere; boundary/reschedule/cancellation policy tested. Existing season year/order metadata migrated or adapted. |
+| 7.1 | Inspector/supervisor roles and match sessions | Authorized selected match required; inspectors have no settings privilege; nonce/object checks enforced directly; only minimum holder data exposed. |
+| 7.2 | Atomic admission, revocation safety and attempt history | UNIQUE ticket/match first acceptance; two simultaneous devices yield exactly one first admission. Wrong match, refunded/inactive/expired/ineligible passes rejected; revocation race tested. Each attempt/operator/time/outcome recorded; a valid season pass works once at each eligible match. |
+| 7.3 | Mobile scanner and accountable overrides | Dynamic text safely rendered, adversarial payloads tested; HTTPS camera permissions and agreed mobile devices, network failure/retry behavior checked. Separate override capability/reason with audit event; re-entry follows owner policy. |
 
-**Exit:** customer fulfillment is automatic and recoverable, credentials remain private, season passes have explicit match eligibility. Delivery transport outcomes are monitored without promising receipt/read confirmation.
+**Exit:** staging gate rehearsal with representative concurrent devices and operational fallback. No offline acceptance feature is implied; the old scanner remains unavailable throughout replacement development.
 
-## Phase 5 — Production admission control
+## Phase 8 — Clubhouse rental and booking
 
-Dependencies: Phase 3 lifecycle and Phase 4.3 for pass acceptance; canonical matches. Existing scanner can be hardened earlier, but do not label it production-ready until these criteria pass.
+**Dependencies:** foundation, confirmed resource/pricing/duration/buffer/cancellation rules, Phase 6 WooCommerce lifecycle patterns for paid bookings.
+
+| PR | Scope / dependencies | Acceptance criteria |
+| --- | --- | --- |
+| 8.1 | Resource/rules and read-only availability calendar | Agreed timezone, prices, durations/buffers and terms represented; bounded calendar correctly reflects blocking intervals/active holds; rule/date validation tests. Start with clubhouse requirements, not a generic resource platform. |
+| 8.2 | Reservation schema, holds and overlap prevention | Lock stable resource row and check/insert blocking intervals atomically; concurrent overlapping submissions cannot both book. All admin/customer paths share locking; expiry/retry recovery and versioned install tests pass. |
+| 8.3 | Woo payment, booking administration and cancellation | Idempotent duplicate/late payment callbacks, expired hold payment policy, failed payment/refund/cancellation and admin edits tested. Woo owns money; booking service owns availability; retain price/rule snapshots. |
+
+**Exit:** tested double-booking prevention and explicit payment/expiry handling. Incomplete booking/payment paths remain gated.
+
+## Phase 9 — Production readiness and release
+
+Quality starts in Phase 1 and continues in each module; this phase completes release evidence for the enabled scope. A website-only release may reach this gate after Phase 5 with later modules explicitly unavailable.
 
 | PR | Scope | Acceptance criteria |
 | --- | --- | --- |
-| 5.1 | Inspector/supervisor capabilities and match sessions | Inspectors scan only authorized matches without admin settings access; direct endpoints enforce permissions/nonces; response exposes minimum necessary personal data; role tests pass. |
-| 5.2 | Atomic admission and attempt history (A03) | Two concurrent devices yield exactly one first acceptance; wrong match, inactive/refunded credential and ineligible season rejected; revocation race tested; attempt outcomes/operator/time retained. |
-| 5.3 | Mobile scanner reliability and accountable overrides | Agreed phones/browsers on HTTPS handle camera denial, network errors/retry and QR payload attacks; override needs separate capability/reason and is recorded; re-entry policy matches owner decision. |
+| 9.1 | Operational dashboard, diagnostics and privacy | Sync/job/issuance/artifact health visible by role; redacted errors, retention/export/erasure and Woo accounting retention policy tested for enabled modules; no credentials logged. |
+| 9.2 | Dependency/security review and reproducible release packaging | Locked dependencies/origin/licenses reviewed; CI runs maintained PHP/WP/Woo matrix and appropriate domain tests; ZIP installs/activates on clean WP with/without Woo; required assets/autoload present, no secrets/dev material. |
+| 9.3 | Future upgrade, backup and failure rehearsal/runbook | Numbered schema upgrade fixture, failed/interrupted upgrade and retry recovery tested; backup/restore and rollback/forward-recovery limits documented for future real orders/scans. No 0.1.0 migration rehearsal. Measured bounded queries/concurrency at agreed expected volumes; deployment/scheduler/operator instructions verified. |
 
-**Exit:** gate rehearsal on staging with representative concurrent devices, audited overrides and a documented operational fallback. No offline scan feature is implied.
-
-## Phase 6 — Sponsors and clubhouse rental
-
-Sponsors can begin after Phase 1's editorial/public contract conventions, without waiting for commerce. Rental requires confirmed rules and Phase 3 Woo lifecycle patterns.
-
-| PR | Scope | Acceptance criteria |
-| --- | --- | --- |
-| 6.1 | Sponsor CPT, validity, tier/order and public query | Validated logo/link, explicit agreement dates and deterministic display; hidden/expired sponsors excluded per policy; role checks and public schema tested. |
-| 6.2 | Rental resource/rules and read-only availability | Agreed prices, timezone, buffers, duration and cancellation terms represented; bounded calendar returns correct unavailable intervals including active holds. No payment promises yet. |
-| 6.3 | Reservation schema/holds and conflict-safe booking | Simultaneous overlapping submissions cannot both reserve; all admin/customer writes share locking; expired holds release capacity correctly; migration/recovery tests pass. |
-| 6.4 | WooCommerce payment and cancellation bridge | Duplicate/late payment callbacks, failed payment, cancellation/refund and administrative edits tested against expiry/overlap policy; WooCommerce owns charges/refunds; price/rule snapshots retained. |
-
-**Exit:** rental has a tested double-booking barrier and explicit payment/expiry resolution, with administration and cancellation. No generic multi-resource engine without a demonstrated requirement.
-
-## Phase 7 — Operational readiness and release
-
-Incrementally introduce these checks from Phase 0; this phase completes the release gate rather than postponing all quality work.
-
-| PR | Scope | Acceptance criteria |
-| --- | --- | --- |
-| 7.1 | Operational dashboard/logging/privacy | Job/import/issuance/artifact health and redacted errors visible to appropriate roles; retention/export/erasure behavior reconciled with Woo financial retention; no credentials logged. |
-| 7.2 | Reproducible dependencies, CI and plugin packaging | Locked reproducible runtime dependencies with licenses, dependency/security review, agreed PHP/WP/Woo matrix, syntax/static/integration checks; clean ZIP installs/activates with/without Woo; assets/autoload/media dependencies present, no secrets/dev junk. |
-| 7.3 | Upgrade rehearsal, load/gate rehearsal and runbook | Both clean-install and production-data migration paths tested; backup restore, interrupted migration, rollback with new commerce writes and job recovery rehearsed; measured queries/concurrent scans against agreed expected volumes; unresolved findings explicitly triaged. |
-
-**Production gate:** relevant P1 findings resolved, compatibility supported by executed tests, upstream sync contract verified, migrations reconciled, protected delivery validated, inspector rehearsal complete, and operators know how to diagnose failures. Later sponsors/rental need not block an explicitly limited team/fixtures website release. Paid tickets, season passes, admission and rentals each require their own completed acceptance gates; an editorial release does not certify them.
+**Production gate:** all audit findings affecting enabled workflows resolved with evidence (or explicitly excluded by unreachable module gates), upstream source semantics verified, supported compatibility actually tested and operational recovery rehearsed. No production data reduces transition work, not integrity/security obligations. Disabled obsolete code alone does not close findings; replacement acceptance must demonstrate the relevant invariants. Website-only release does not certify ticketing/admission/rental; enable each only after its own complete tests and release checks.
 
 ## PR discipline
 
-Each PR states concrete problem/result, finding IDs, dependencies, data/compatibility impact and actual verification. Keep schema additions, backfills, cutovers and cleanup separately reviewable when possible. Use small tests of invariants/failure cases rather than snapshots mirroring implementation. Do not combine builder styling with sync/payment changes. Preserve existing data until reconciliation justifies removal. Owner decisions in the audit are implementation dependencies, not assumptions to be filled silently.
+Each PR states the concrete problem/result, audit finding IDs, dependencies, chosen schema/API, actual checks and remaining owner decisions. Keep scopes independently reviewable; no unrelated builder styling with sync/payment changes. Prefer focused failure/invariant tests over implementation mirrors. Do not spend effort preserving discarded 0.1.0 behavior. Keep future production data upgrades versioned and reviewable when they become necessary; avoid speculative backfills or transitional stores now. No application changes are authorized by this documentation-only PR.
