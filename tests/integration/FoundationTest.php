@@ -150,6 +150,8 @@ final class FoundationTest extends TestCase {
         }
         self::assertFalse(get_role('bil_inspector')->has_cap('bil_override_admission'));
         self::assertFalse(get_role('bil_team_editor')->has_cap('bil_manage_tickets'));
+        self::assertTrue(get_role('bil_match_editor')->has_cap('bil_edit_matches'));
+        self::assertFalse(get_role('bil_match_editor')->has_cap('bil_edit_matchs'));
         self::assertFalse(get_role('editor')->has_cap('bil_manage_settings'));
         self::assertFalse(get_role('subscriber')->has_cap('bil_scan_tickets'));
     }

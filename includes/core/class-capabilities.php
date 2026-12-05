@@ -37,7 +37,8 @@ final class BIL_WP_Capabilities {
 			'match'   => __( 'Kampredaktør', 'bjornevatn-il' ),
 			'sponsor' => __( 'Sponsorredaktør', 'bjornevatn-il' ),
 		) as $domain => $label ) {
-			$caps = self::editorial( $domain, $domain . 's' );
+			$plural = 'match' === $domain ? 'matches' : $domain . 's';
+			$caps   = self::editorial( $domain, $plural );
 			// Meta capabilities must be mapped against an object, never directly granted.
 			unset(
 				$caps['edit_post'],

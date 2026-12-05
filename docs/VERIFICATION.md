@@ -14,9 +14,9 @@ Docker Engine 29.9.2, Compose 2.40.3, PHP 8.3.37, WordPress 7.1.5 (core checksum
 | `composer lint` | PASS; WPCS Core/Extra plus PHPCompatibilityWP checks, no errors/warnings on active foundation code |
 | `find bjornevatn-il-wp-plugin.php includes tests -name '*.php' -not -path '*/qr-lib/*' -print0 \| xargs -0 -n1 php -l` | PASS; changed application/test PHP, including quarantined legacy files; third-party QR library excluded |
 | `composer test:unit` | PASS: 2 tests, 79 assertions |
-| `bash tools/setup-wp.sh && composer test:integration` | PASS: 19 tests, 362 assertions |
+| `bash tools/setup-wp.sh && composer test:integration` | PASS: 19 tests, 364 assertions |
 | Host `npm ci --ignore-scripts`, `npm run lint`, `npm test` | PASS; ESLint for maintained JS tooling, syntax-only checks on two archived scanner assets, 3 synthetic JSON fixture checks |
-| `python3 tools/build.py && python3 tools/verify-build.py` | PASS; seven allowlisted files, valid GPL license, no vendor/dev/test/legacy files; repeated builds identical bytes; final SHA-256 `83f6b1d74b55d5dde6960af5043fb04d1afacfdd415b62cb69521242352688d3` |
+| `python3 tools/build.py && python3 tools/verify-build.py` | PASS; seven allowlisted files, valid GPL license, no vendor/dev/test/legacy files; repeated builds identical bytes; final SHA-256 `ff21f53cd87641cb3a605b2dadbd678bede304d2f8aa7975d921d37cc59329b6` |
 | `bash tools/smoke-package.sh` | PASS; ZIP installs/activates on its own newly created WordPress database without Woo, schema reaches 2; deactivation preserves schema option; script removes only the database/path it created |
 | `git diff --check` | PASS |
 
@@ -48,3 +48,5 @@ The final host ZIP recheck initially encountered Docker-owned output permissions
 No WooCommerce runtime, classic/block checkout, HPOS, page builders, camera/QR/PDF generation, public domain endpoints, multisite or production workloads were tested or enabled. Database lock contention is verified across two actual connections; this is not a load benchmark or DB failover certification. No persistent object-cache plugin was installed. Baseline A01–A19 domain issues remain open behind containment until replacement acceptance tests pass.
 
 The PR proposes PHP/WP/database targets, unassigned dedicated roles, global domain-editor scope with no deletion privileges, GPL-2.0-or-later foundation licensing and preliminary website schemas. Owner review is required for these release/design choices and future contact/Spond publication, team ownership, training/DST, hero tie-break and upstream/commercial/admission/rental rules. These do not authorize enabling unfinished modules or deploying the live site.
+
+Final source review corrected the dormant match-editor plural capability from `bil_edit_matchs` to `bil_edit_matches`, with explicit positive/negative assertions. Local integration now passes 19 tests / 364 assertions and the package was rebuilt and smoke-tested. The preceding CI table describes the earlier tested source; verification of the naming correction will be recorded after its new matrix run.
