@@ -1,0 +1,341 @@
+<?php
+use PHPUnit\Framework\TestCase;
+
+final class FoundationTest extends TestCase {
+    private int $admin;
+    private array $roles;
+
+    protected function setUp(): void {
+        $this->roles = get_option(wp_roles()->role_key);
+        $this->admin = (int) get_user_by('login', 'bil_test')->ID;
+        wp_set_current_user($this->admin);
+        foreach (['bil_schema_version', 'bil_settings', 'bil_migration_error'] as $key) {
+            delete_option($key);
+        }
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST = [];
+        $_REQUEST = [];
+    }
+
+    protected function tearDown(): void {
+        update_option(wp_roles()->role_key, $this->roles);
+        wp_roles()->for_site();
+        wp_set_current_user(0);
+        $_POST = [];
+        $_REQUEST = [];
+    }
+
+    public function test_clean_repeated_install_without_woocommerce(): void {
+        self::assertFalse(class_exists('WooCommerce'));
+        self::assertFalse(BIL_WP_Installer::ready());
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertTrue(BIL_WP_Installer::ready());
+        self::assertSame(2, (int) get_option('bil_schema_version'));
+        self::assertNotSame(BIL_WP_VERSION, (string) get_option('bil_schema_version'));
+        self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Synthetic club']));
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertSame(['club_name' => 'Synthetic club'], get_option('bil_settings'));
+        self::assertFalse(post_type_exists('billett'));
+        self::assertFalse(post_type_exists('bil_team'));
+    }
+
+    public function test_actual_activation_callback_without_woocommerce(): void {
+        do_action('activate_' . plugin_basename(BIL_WP_FILE), false);
+        self::assertTrue(BIL_WP_Installer::ready());
+    }
+
+    public function test_failed_first_migration_blocks_writes_and_retry_preserves_checkpoint(): void {
+        add_option('bil_settings', 'invalid fixture');
+        self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+        self::assertSame(0, (int) get_option('bil_schema_version', 0));
+        self::assertFalse(BIL_WP_Installer::ready());
+        self::assertWPError(BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_schema_unavailable');
+        self::assertSame('invalid fixture', get_option('bil_settings'));
+        delete_option('bil_settings');
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertTrue(BIL_WP_Installer::ready());
+        self::assertFalse(get_option('bil_migration_error'));
+    }
+
+    public function test_partial_failure_and_retry_start_at_next_version(): void {
+        remove_role('administrator'); // Deterministic failure in step 2, after defaults in step 1.
+        self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+        self::assertSame(1, (int) get_option('bil_schema_version'));
+        update_option('bil_settings', ['club_name' => 'Preserve completed step']);
+        add_role('administrator', 'Administrator', ['read' => true, 'manage_options' => true]);
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertSame(['club_name' => 'Preserve completed step'], get_option('bil_settings'));
+        self::assertSame(2, (int) get_option('bil_schema_version'));
+    }
+
+    public function test_unknown_future_schema_never_downgrades_or_writes(): void {
+        update_option('bil_schema_version', 99);
+        self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+        self::assertSame(99, (int) get_option('bil_schema_version'));
+        self::assertWPError(BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_schema_unavailable');
+    }
+
+    public function test_malformed_schema_cannot_enable_writes_or_be_silently_reinstalled(): void {
+        foreach (['2bad', ['invalid'], -1] as $version) {
+            update_option('bil_schema_version', $version);
+            self::assertFalse(BIL_WP_Installer::ready());
+            self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+            self::assertEquals($version, get_option('bil_schema_version')); // WP reloads scalar options as strings.
+        }
+    }
+
+    public function test_role_database_failure_is_not_checkpointed_and_retry_recovers(): void {
+        $fail = static fn ($value, $old) => $old;
+        add_filter('pre_update_option_' . wp_roles()->role_key, $fail, 10, 2);
+        try {
+            self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+            self::assertSame(1, (int) get_option('bil_schema_version'));
+            self::assertFalse(BIL_WP_Installer::ready());
+        } finally {
+            remove_filter('pre_update_option_' . wp_roles()->role_key, $fail);
+        }
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertTrue(BIL_WP_Installer::ready());
+    }
+
+    public function test_competing_connection_cannot_install_or_write_or_release_owner_lock(): void {
+        global $wpdb;
+        $other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $name = BIL_WP_Installer::lock_name();
+        self::assertSame('1', (string) $other->get_var($other->prepare('SELECT GET_LOCK(%s, 0)', $name)));
+        try {
+            self::assertWPError(BIL_WP_Installer::install(), 'bil_install_busy');
+            self::assertWPError(BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_install_busy');
+            self::assertSame(0, (int) get_option('bil_schema_version', 0));
+            self::assertSame((string) $other->get_var('SELECT CONNECTION_ID()'), (string) $wpdb->get_var($wpdb->prepare('SELECT IS_USED_LOCK(%s)', $name)));
+        } finally {
+            $other->close(); // Simulated crashed worker: lock is released without lease stealing.
+        }
+        self::assertTrue(BIL_WP_Installer::install());
+    }
+
+    public function test_exception_releases_lock_and_blocks_nested_install(): void {
+        try {
+            BIL_WP_Installer::locked(static function () {
+                self::assertWPError(BIL_WP_Installer::install(), 'bil_install_busy');
+                throw new RuntimeException('synthetic interrupted worker');
+            });
+            self::fail('Expected exception');
+        } catch (RuntimeException $error) {
+            self::assertSame('synthetic interrupted worker', $error->getMessage());
+        }
+        self::assertTrue(BIL_WP_Installer::install());
+    }
+
+    public function test_roles_separate_editorial_commercial_and_inspection(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        foreach (BIL_WP_Capabilities::roles() as $name => $definition) {
+            $role = get_role($name);
+            self::assertTrue($role->has_cap('read'));
+            self::assertFalse($role->has_cap('manage_options'));
+            self::assertFalse($role->has_cap('manage_woocommerce'));
+            foreach ($definition[1] as $capability) {
+                self::assertTrue($role->has_cap($capability), "$name: $capability");
+            }
+            self::assertSame($name === 'bil_club_administrator', $role->has_cap('bil_manage_settings'));
+        }
+        self::assertFalse(get_role('bil_inspector')->has_cap('bil_override_admission'));
+        self::assertFalse(get_role('bil_team_editor')->has_cap('bil_manage_tickets'));
+        self::assertFalse(get_role('editor')->has_cap('bil_manage_settings'));
+        self::assertFalse(get_role('subscriber')->has_cap('bil_scan_tickets'));
+    }
+
+    public function test_object_permissions_use_mapped_caps_and_type_boundary(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        register_post_type('bil_team', ['capabilities' => BIL_WP_Capabilities::editorial('team', 'teams'), 'map_meta_cap' => true]);
+        $user = wp_insert_user(['user_login' => 'synthetic_team_editor_' . wp_generate_password(8, false), 'user_pass' => 'test', 'role' => 'bil_team_editor']);
+        $post = wp_insert_post(['post_type' => 'bil_team', 'post_title' => 'Synthetic team', 'post_author' => $user, 'post_status' => 'publish']);
+        try {
+            wp_set_current_user($user);
+            self::assertTrue(BIL_WP_Capabilities::can_edit($post, 'bil_team'));
+            self::assertFalse(BIL_WP_Capabilities::can_edit($post, 'bil_match'));
+            self::assertFalse(BIL_WP_Capabilities::can_edit($post, 'post'));
+            self::assertFalse(BIL_WP_Capabilities::can_edit(99999999, 'bil_team'));
+            $GLOBALS['post'] = get_post($post);
+            self::assertFalse(BIL_WP_Capabilities::can_edit(0, 'bil_team'));
+            unset($GLOBALS['post']);
+            get_user_by('id', $user)->set_role('bil_inspector');
+            wp_set_current_user(0);
+            wp_set_current_user($user);
+            self::assertFalse(BIL_WP_Capabilities::can_edit($post, 'bil_team'));
+        } finally {
+            wp_delete_post($post, true);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($user);
+            unregister_post_type('bil_team');
+        }
+    }
+
+    public function test_all_private_pages_and_actions_reject_unauthorized_users(): void {
+        foreach (['overview', 'settings', 'diagnostics', 'save', 'install'] as $method) {
+            wp_set_current_user(0);
+            try {
+                BIL_WP_Admin::$method();
+                self::fail('Anonymous user reached ' . $method);
+            } catch (RuntimeException $error) {
+                self::assertSame(403, $error->getCode());
+            }
+        }
+    }
+
+    public function test_settings_csrf_method_and_invalid_shape_are_rejected(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        foreach (['GET', 'POST'] as $method) {
+            $_SERVER['REQUEST_METHOD'] = $method;
+            try {
+                BIL_WP_Admin::save();
+                self::fail('Request should have been rejected');
+            } catch (RuntimeException $error) {
+                self::assertSame($method === 'GET' ? 405 : 403, $error->getCode());
+            }
+        }
+        $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_settings');
+        $_POST['club_name'] = ['invalid'];
+        try {
+            BIL_WP_Admin::save();
+            self::fail('Array accepted');
+        } catch (RuntimeException $error) {
+            self::assertSame(400, $error->getCode());
+        }
+        self::assertSame(['club_name' => 'Bjørnevatn IL'], get_option('bil_settings'));
+    }
+
+    public function test_diagnostics_and_settings_render_without_woo_and_escape_settings(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        update_option('bil_settings', ['club_name' => '"><script>alert(1)</script>']);
+        ob_start();
+        BIL_WP_Admin::settings();
+        BIL_WP_Admin::diagnostics();
+        $html = ob_get_clean();
+        self::assertStringNotContainsString('<script>alert(1)</script>', $html);
+        self::assertStringContainsString(BIL_WP_VERSION, $html);
+        self::assertStringContainsString('2 / 2', $html);
+        self::assertStringContainsString('Ikke installert; ikke påkrevd', $html);
+    }
+
+    public function test_legacy_entry_points_are_unreachable_even_when_included(): void {
+        global $wpdb;
+        $before = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts}");
+        $hooks = [];
+        foreach (glob(BIL_WP_DIR . 'includes/*.php') as $file) {
+            if (basename($file) === 'class-plugin.php') { continue; }
+            $source = file_get_contents($file);
+            preg_match_all('/add_(?:action|filter)\(\s*[\'\"]([^\'\"]+)/', $source, $matches);
+            $hooks = array_merge($hooks, $matches[1]);
+            include $file; // Deliberate direct inclusion, importer top-level init included.
+        }
+        foreach (array_unique($hooks) as $hook) {
+            global $wp_filter;
+            foreach (($wp_filter[$hook]->callbacks ?? []) as $callbacks) {
+                foreach ($callbacks as $callback) {
+                    self::assertFalse(is_string($callback['function']) && (str_starts_with($callback['function'], 'bil_wp_') || str_starts_with($callback['function'], 'kampimporter_')), $hook);
+                }
+            }
+        }
+        foreach (['admin_post_bil_wp_run_kampimport', 'admin_post_bil_wp_generate_ticket_pdf', 'admin_post_bil_wp_generate_ticket_qr', 'admin_post_bil_wp_activate_match_sales', 'wp_ajax_bil_wp_validate_ticket_code', 'woocommerce_order_status_completed', 'woocommerce_order_status_changed', 'bil_wp_run_kampimport'] as $hook) {
+            do_action($hook, 123, 'completed', 'cancelled');
+        }
+        self::assertFalse(function_exists('kampimporter_hent'));
+        self::assertFalse(function_exists('bil_wp_wc_match_generate_tickets'));
+        self::assertFalse(function_exists('bil_wp_pdf_generate_for_ticket'));
+        self::assertFalse(function_exists('bil_wp_ajax_validate_ticket_code'));
+        self::assertSame($before, (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts}"));
+        self::assertFalse(get_option('bil_wp_match_product_id'));
+    }
+
+    public function test_initial_failure_recovery_is_available_before_capability_migration(): void {
+        get_role('administrator')->remove_cap('bil_manage_settings');
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        add_option('bil_settings', 'broken fixture');
+        self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+        self::assertSame('activate_plugins', BIL_WP_Admin::capability());
+        BIL_WP_Admin::authorize();
+        ob_start();
+        BIL_WP_Admin::diagnostics();
+        $html = ob_get_clean();
+        self::assertStringContainsString('bil_install', $html);
+        self::assertStringContainsString('prøv igjen', $html);
+        delete_option('bil_settings');
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        self::assertSame('bil_manage_settings', BIL_WP_Admin::capability());
+    }
+
+    public function test_public_requests_do_not_install_or_repair(): void {
+        do_action('init');
+        do_action('rest_api_init', rest_get_server());
+        self::assertSame(0, (int) get_option('bil_schema_version', 0));
+        self::assertFalse(get_option('bil_settings'));
+        self::assertFalse(post_type_exists('fotballkamp'));
+        self::assertFalse(post_type_exists('billettsalg_kamp'));
+    }
+
+    public function test_inspector_and_editor_direct_requests_cannot_access_admin_mutations(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        $id = wp_insert_user(['user_login' => 'synthetic_scoped_' . wp_generate_password(8, false), 'user_pass' => 'test', 'role' => 'bil_inspector']);
+        try {
+            foreach (['bil_inspector', 'bil_admission_supervisor', 'bil_team_editor', 'bil_match_editor', 'bil_sponsor_editor', 'bil_ticket_manager', 'bil_rental_manager', 'subscriber', 'editor'] as $role) {
+                get_user_by('id', $id)->set_role($role);
+                wp_set_current_user(0);
+                wp_set_current_user($id);
+                foreach (['settings', 'diagnostics', 'save', 'install'] as $method) {
+                    try {
+                        BIL_WP_Admin::$method();
+                        self::fail("$role reached $method");
+                    } catch (RuntimeException $error) {
+                        self::assertSame(403, $error->getCode());
+                    }
+                }
+            }
+        } finally {
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($id);
+        }
+    }
+
+    public function test_settings_post_sanitizes_saves_and_failed_schema_blocks_handler(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_settings');
+        $_POST['club_name'] = ' <b>Synthetic club</b> ';
+        $redirect = static function ($location) { throw new RuntimeException($location, 302); };
+        add_filter('wp_redirect', $redirect);
+        try {
+            try {
+                BIL_WP_Admin::save();
+                self::fail('Expected redirect');
+            } catch (RuntimeException $error) {
+                self::assertSame(302, $error->getCode());
+            }
+            self::assertSame(['club_name' => 'Synthetic club'], get_option('bil_settings'));
+            update_option('bil_migration_error', 'migration_failed');
+            $_POST['club_name'] = 'Blocked';
+            try {
+                BIL_WP_Admin::save();
+                self::fail('Failed schema accepted a write');
+            } catch (RuntimeException $error) {
+                self::assertSame(503, $error->getCode());
+            }
+            self::assertSame(['club_name' => 'Synthetic club'], get_option('bil_settings'));
+        } finally {
+            remove_filter('wp_redirect', $redirect);
+        }
+    }
+
+    private static function assertWPError($value, string $code): void {
+        self::assertInstanceOf(WP_Error::class, $value);
+        self::assertSame($code, $value->get_error_code());
+    }
+}

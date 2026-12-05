@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -524,4 +527,6 @@ function bil_wp_get_active_match_sales(): array {
     }
 
     return $query->posts;
+}
+
 }

@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<ruleset name="BIL">
+  <description>WordPress security/style checks on active foundation code.</description>
+  <file>bjornevatn-il-wp-plugin.php</file><file>includes/class-plugin.php</file><file>includes/core</file><file>includes/admin</file>
+  <arg name="extensions" value="php"/>
+  <rule ref="WordPress-Core"/>
+  <rule ref="WordPress.WP.Capabilities">
+    <properties><property name="custom_capabilities" type="array"><element value="bil_manage_settings"/></property></properties>
+  </rule>
+  <rule ref="WordPress-Extra"/>
+  <rule ref="PHPCompatibilityWP"/>
+  <config name="testVersion" value="8.3-8.4"/>
+  <exclude-pattern>*/vendor/*</exclude-pattern>
+  <!-- Small coordinating classes retain existing BIL_WP prefix. -->
+  <rule ref="WordPress.Files.FileName"><exclude name="WordPress.Files.FileName.InvalidClassFileName"/></rule>
+  <rule ref="WordPress.PHP.YodaConditions"><severity>0</severity></rule>
+  <rule ref="Squiz.Commenting"><severity>0</severity></rule>
+  <rule ref="Generic.Commenting.DocComment"><severity>0</severity></rule>
+  <rule ref="WordPress.DB.DirectDatabaseQuery"><severity>0</severity></rule>
+</ruleset>

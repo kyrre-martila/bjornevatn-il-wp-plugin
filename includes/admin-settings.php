@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -122,4 +125,6 @@ function bil_wp_render_admin_settings_page(): void {
     echo '<p class="submit"><input type="submit" name="bil_settings_submit" id="submit" class="button button-primary" value="Lagre endringer"></p>';
     echo '</form>';
     echo '</div>';
+}
+
 }

@@ -1,0 +1,57 @@
+name: Foundation
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  wordpress:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
+        wordpress: ['7.0.9', '7.1.5']
+        database: ['mariadb:10.11', 'mysql:8.4']
+    services:
+      db:
+        image: ${{ matrix.database }}
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: bil_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -ptest --silent"
+          --health-interval=2s --health-timeout=5s --health-retries=60
+    env:
+      WP_VERSION: ${{ matrix.wordpress }}
+      WP_DB_HOST: 127.0.0.1
+      WP_DB_PASSWORD: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, mbstring, dom, zip
+          coverage: none
+          tools: composer:v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer validate --strict
+      - run: composer lint
+      - run: find bjornevatn-il-wp-plugin.php includes tests -name '*.php' -not -path '*/qr-lib/*' -print0 | xargs -0 -n1 php -l
+      - run: npm ci --ignore-scripts && npm run lint && npm test
+      - run: composer test:unit
+      - run: bash tools/setup-wp.sh
+      - run: composer test:integration
+      - run: python3 tools/build.py && python3 tools/verify-build.py
+      - run: bash tools/smoke-package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-php${{ matrix.php }}-wp${{ matrix.wordpress }}-${{ strategy.job-index }}
+          path: dist/*.zip

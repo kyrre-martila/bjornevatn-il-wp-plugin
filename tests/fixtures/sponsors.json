@@ -1,0 +1,17 @@
+{
+  "synthetic": true,
+  "contract_version": "draft-1",
+  "items": [
+    {
+      "id": 301,
+      "name": "Eksempelbedriften",
+      "logo_image_id": 903,
+      "website_url": "https://sponsor.example.test/",
+      "tier": "main",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-12-31",
+      "timezone": "Europe/Oslo",
+      "display_order": 10
+    }
+  ]
+}

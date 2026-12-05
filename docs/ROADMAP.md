@@ -2,7 +2,20 @@
 
 Revised 2026-12-05 following confirmed owner decisions: no production data exists and the website starts on a clean WordPress installation. Redesign schemas, CPT identifiers, metadata and internal APIs directly, reusing useful code without maintaining 0.1.0 compatibility. No legacy adapters, backfills, dual storage or transitional migration reports are needed. Versioned database migrations are required for **future production upgrades** from the first new release.
 
-This remains a documentation-only PR. All implementation below belongs in subsequent independently reviewable PRs. Finding IDs reference [AUDIT.md](AUDIT.md); target boundaries/storage are in [ARCHITECTURE.md](ARCHITECTURE.md). All verified findings and security requirements remain applicable to replacement acceptance.
+Phase 1 is implemented as one cohesive 0.2.0 foundation PR after merged PR #14. Later phases remain planned and unavailable. Finding IDs reference [AUDIT.md](AUDIT.md); target boundaries/storage are in [ARCHITECTURE.md](ARCHITECTURE.md). All verified findings and security requirements remain applicable to replacement acceptance.
+
+## Phase 1 implementation status (0.2.0)
+
+| Item | Status / evidence |
+| --- | --- |
+| 1.1 Modular bootstrap and containment | Implemented: explicit Core/Admin registration; unreachable legacy includes; release exclusion; direct include, AJAX/action, scheduled hook and Woo callback integration tests |
+| 1.2 Installer/migrations | Implemented: schema 1 settings, schema 2 roles; database advisory lock; durable checkpoints; partial failure/retry, competing connection and malformed/future schema tests |
+| 1.3 Permissions/Norwegian admin | Implemented: dedicated roles/maps; type/object checks; protected overview/settings/diagnostics; initial-failure recovery; no Woo dependency |
+| 1.4 Test harness/CI | Implemented: Docker/PHPUnit real WP database suites, WPCS, PHP/JS lint, locked dev tools, eight-cell PHP/WP/database CI matrix and fresh-package activation smoke test. Actual results in [VERIFICATION.md](VERIFICATION.md) |
+| 1.5 Website contract design | Draft contracts and synthetic team/match/sponsor JSON delivered in [WEBSITE-CONTRACTS.md](WEBSITE-CONTRACTS.md); owner approval still required before domain implementation |
+| Release preparation | Version 0.2.0; deterministic allowlisted ZIP; unused dependencies and fixtures omitted; installation/recovery/runtime documentation |
+
+Phase 1 establishes a safe disabled foundation, not completed replacements for A01–A19. See [current finding status](AUDIT.md#phase-1-remediation-status-020) and the [runtime/assumption limits](RUNTIME.md). No live website deployment or production certification is included.
 
 ## Website parallel development
 
@@ -20,7 +33,7 @@ Phases 1–5 are the priority path for the website; they have no ticketing/payme
 | 1.4 | Automated test harness and CI | Runnable documented PHP/WP test command, PHP/JS syntax/static checks and focused integration suites execute in CI on agreed versions; clean install/no-Woo/containment tests run. Document local setup and exact commands. This may be delivered alongside 1.1 so containment is tested from its first PR. |
 | 1.5 | Website data contract design and synthetic fixtures | Team, staff visibility, training, Spond, match, sponsor and media field proposals reviewed; bounded query/response examples and nonpersonal fixtures let website components start. No false runtime/Etch compatibility claims; fixtures cannot be mistaken for live synchronized data. |
 
-**Exit:** a safe modular foundation with repeatable installation, permission checks, tests and CI. The unchanged 0.1.0 plugin is not a deployable safe foundation. No functionality/schema changes are made by the documentation PR itself.
+**Exit:** a safe modular foundation with repeatable installation, permission checks, tests and CI. The unchanged 0.1.0 plugin is not a deployable safe foundation. The original audit PR made no functionality/schema changes; the 0.2.0 implementation now supplies the foundation described above.
 
 ## Phase 2 — Team register, staff, training, Spond and images
 
@@ -125,4 +138,4 @@ Quality starts in Phase 1 and continues in each module; this phase completes rel
 
 ## PR discipline
 
-Each PR states the concrete problem/result, audit finding IDs, dependencies, chosen schema/API, actual checks and remaining owner decisions. Keep scopes independently reviewable; no unrelated builder styling with sync/payment changes. Prefer focused failure/invariant tests over implementation mirrors. Do not spend effort preserving discarded 0.1.0 behavior. Keep future production data upgrades versioned and reviewable when they become necessary; avoid speculative backfills or transitional stores now. No application changes are authorized by this documentation-only PR.
+Each PR states the concrete problem/result, audit finding IDs, dependencies, chosen schema/API, actual checks and remaining owner decisions. Keep scopes independently reviewable; no unrelated builder styling with sync/payment changes. Prefer focused failure/invariant tests over implementation mirrors. Do not spend effort preserving discarded 0.1.0 behavior. Keep future production data upgrades versioned and reviewable when they become necessary; avoid speculative backfills or transitional stores now. The original documentation PR authorized no application changes; Phase 1 is delivered separately as the 0.2.0 foundation.

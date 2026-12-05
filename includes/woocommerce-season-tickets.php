@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -148,4 +151,6 @@ function bil_wp_wc_season_create_ticket(WC_Order $order, int $product_id, int $s
 function bil_wp_wc_season_generate_ticket_code(int $order_id): string {
     $random = strtoupper(wp_generate_password(4, false, false));
     return sprintf('BIL-SEASON-%d-%s', $order_id, $random);
+}
+
 }

@@ -1,0 +1,62 @@
+# Preliminary website data contracts (draft-1)
+
+Design only: no CPT, metadata registration, query helper or REST endpoint in this document exists at runtime in 0.2.0. English identifiers are proposals for Phases 2–5. All fixtures in `tests/fixtures/*.json` are explicitly synthetic public projections, with fake IDs and `example.test` contacts. Never import them automatically. Etch and Bricks consume common WordPress APIs; no builder-specific fields or storage are part of these contracts.
+
+## Team (`bil_team` proposal)
+
+| Field | Proposed type / policy |
+| --- | --- |
+| `id`, `slug`, `name`, `description_html`, `status` | WP integer ID, slug, title, allowed WP post HTML, WP publication status; public queries only published records |
+| `display_order` | Integer 0–10000; order ascending, then ID |
+| `featured_image_id`, `hero_image_id` | Nullable positive attachment IDs, validated image MIME and accessible published media; no arbitrary private media URLs |
+| `staff` (stored) | At most 30 rows with unique stable `key`, role enum `coach`/`administrator`, name, optional WP user ID, phone/email and per-field visibility booleans |
+| `staff` (public) | Allowlisted visible fields only; omit a row unless name publication is approved; never include user ID or visibility/editing data |
+| `training_rules` | At most 20 unique-key rows; weekday ISO 1–7, `start_local`/`end_local` HH:mm, IANA timezone, location, ISO dates `valid_from`/`valid_to` |
+| `spond` (stored) | Group code and invitation URL with independent explicit publication flags, both false by default; no credentials or sync implied |
+| `spond` (public) | Null unless approved; otherwise only approved `group_code` and/or HTTPS `invitation_url` |
+
+Proposed stored contact example (not a public response):
+
+```json
+{"key":"coach-1","role":"coach","name":"Eksempel Trener","user_id":null,"email":"coach@example.test","phone":"","visibility":{"name":true,"email":true,"phone":false}}
+```
+
+Draft validation: trim text, validate contact format, reject unknown keys, duplicate row keys and excess rows. Public schema must project each field explicitly; never register the entire stored staff/Spond blob as publicly readable metadata. A private email must be absent from HTML, REST, embedded JSON and caches, even when another field is public.
+
+Training rules describe local recurring time; expansion takes a bounded date range, converts each occurrence using its timezone and returns RFC3339 start/end instants. Proposed limits: 31 days, at most 100 occurrences. Overnight training, DST gap/fold choices, overlap/exceptions and publication permissions require owner decisions before Phase 2. Do not silently add 24-hour UTC offsets or claim schedule expansion exists.
+
+## Match (`bil_match` proposal)
+
+| Field | Proposed type / policy |
+| --- | --- |
+| `id`, `slug` | Stable local WP identity; source rescheduling must retain it |
+| `source`, `external_id`, revision/last seen | Private synchronization metadata, unique external mapping in a future table; exact upstream semantics unverified |
+| `home_name`, `away_name`, `club_team_ids` | Text labels, bounded list of local team IDs; unknown mappings allowed and reviewed |
+| `kickoff_utc` | RFC3339 UTC string or null for TBD; source timezone stored separately as IANA string |
+| `venue`, `competition`, `season` | Bounded text and explicit season identifier |
+| `status` | `scheduled`, `tbd`, `postponed`, `cancelled`, `completed`; publication status separate |
+| `priority` | Integer 0–100; descending website display priority, no effect on identity, sale or admission eligibility |
+| `hero_override_id`, `hero_image_id` | Nullable validated image attachment ID; override is editorial input, resolved image is public output |
+
+Draft hero precedence: match override → associated club-team hero → club fallback → null. Multiple club teams need an owner-approved tie-break; do not silently choose an arbitrary team. Public data never includes tokens, order references, holders or unimplemented sale links. Source IDs are not derived from labels/time.
+
+## Sponsor (`bil_sponsor` proposal)
+
+`id` positive integer; `name` bounded text; `logo_image_id` image attachment; `website_url` validated HTTPS URL; `tier` allowlisted owner-approved slug; `valid_from`/`valid_to` ISO dates with explicit timezone; `display_order` integer 0–10000. Proposed validity is inclusive local calendar dates (end becomes next local midnight exclusively); absent bounds are unbounded. Only published, currently eligible agreements are public. Tier order and sponsor publication policy require approval. No private agreement/contact/payment metadata in projections.
+
+## Intended WordPress query and REST surfaces
+
+Future CPTs use dedicated capability maps, registered typed metadata with validation/sanitization/auth callbacks, and `show_in_rest` only for allowlisted fields. Core REST can serve ordinary editorial records (`/wp/v2/bil_team`, `/wp/v2/bil_match`, `/wp/v2/bil_sponsor`, final REST bases subject to schema PR review). Do not expose raw private blobs via generic meta responses.
+
+Derived projections may use small `bil/v1` routes and equivalent PHP query helpers:
+
+| Draft helper / GET route | Parameters | Result ordering |
+| --- | --- | --- |
+| `bil_wp_query_teams()` / `/bil/v1/teams` | `page` ≥1, `per_page` 1–100, default 20 | display_order ASC, ID ASC |
+| `bil_wp_get_team(id)` / `/bil/v1/teams/{id}` | positive ID; optional training range ≤31 days | One visibility-filtered team or 404 |
+| `bil_wp_query_upcoming_matches()` / `/bil/v1/matches` | page/per_page; optional team ID, season, status; future range ≤366 days | priority DESC, non-null kickoff first, kickoff ASC, ID ASC |
+| `bil_wp_query_active_sponsors()` / `/bil/v1/sponsors` | page/per_page; optional approved tier | approved tier order, display_order ASC, ID ASC |
+
+Default matches exclude cancelled/completed/past fixtures, include TBD last within their priority group; postponed matches with unknown time require explicit owner publication policy. Reject unknown/invalid filters with HTTP 400 rather than unbounded fallback. Use bounded WP_Query and explicit indexes/measurement before introducing caches. List envelopes will include items, page, per_page and total_pages, with capped counts. The fixtures use a design-only `synthetic` marker and `contract_version`, not a production API envelope promise.
+
+Public GET handlers have read-only permission callbacks and perform no migrations. Private editing endpoints check capability **and object** on every call; cookie-authenticated writes require nonce. Cache keys must include visibility/publication/time/filter context and invalidate on staff/Spond/media/status/team/source/priority edits and validity boundaries. Private fields must be excluded before caching, not filtered afterward. Builder templates must not implement visibility, synchronization, money or eligibility logic. No tested Etch/Bricks compatibility is claimed.

@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -64,4 +67,6 @@ function bil_wp_render_admin_dashboard(): void {
     echo '</p>';
     echo '</div>';
     echo '</div>';
+}
+
 }
