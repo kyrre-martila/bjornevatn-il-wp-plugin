@@ -1,161 +1,165 @@
 <?php
-/** Native team and fixture model. No network import or automatic publication. */
+/** Native team posts and user relationships. */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 final class BIL_WP_Football {
-	public static function fields(): array {
-		return array(
-			'bil_team' => array(
-				'level' => array( 'Nivå', 'string', true, array( 'senior', 'youth', 'children' ) ),
-				'code' => array( 'Lagkode (J13, G7, senior-men-a, senior-men-b, senior-women-a)', 'string', true ),
-				'hero' => array( 'Hero-bilde (medie-ID)', 'integer', true ),
-				'training' => array( 'Treningstider og sted', 'string', true ),
-				'contacts' => array( 'Trenere og lagledere (internt)', 'string', false ),
-				'spond' => array( 'Spond-kode og lenke (internt)', 'string', false ),
-			),
-			'bil_match' => array(
-				'home' => array( 'Hjemmelag', 'string', true ),
-				'away' => array( 'Bortelag', 'string', true ),
-				'start' => array( 'Kampstart (Unix-tid i sekunder)', 'integer', true ),
-				'end' => array( 'Kampslutt (Unix-tid i sekunder)', 'integer', true ),
-				'competition' => array( 'Turnering', 'string', true ),
-				'season' => array( 'Sesong', 'string', true ),
-				'round' => array( 'Runde', 'string', true ),
-				'venue' => array( 'Bane', 'string', true ),
-				'status' => array( 'Kampstatus', 'string', true, array( 'scheduled', 'finished', 'postponed', 'cancelled' ) ),
-				'home_score' => array( 'Hjemmemål', 'integer', true ),
-				'away_score' => array( 'Bortemål', 'integer', true ),
-				'hero' => array( 'Hero-bilde (medie-ID)', 'integer', true ),
-				'external_id' => array( 'Ekstern kampidentitet', 'string', false ),
-				'source' => array( 'Importkilde', 'string', false ),
-			),
-		);
-	}
+	private const DAYS = array( 'Mandag', 'Tirsdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lørdag', 'Søndag' );
 
 	public static function register(): void {
-		foreach ( self::fields() as $type => $fields ) {
-			$team = 'bil_team' === $type;
-			register_post_type( $type, array(
-				'labels' => array( 'name' => $team ? 'Lag' : 'Kamper', 'singular_name' => $team ? 'Lag' : 'Kamp' ),
-				'public' => true, 'show_in_rest' => true, 'has_archive' => false,
-				'rewrite' => array( 'slug' => $team ? 'lag' : 'kamp' ),
-				'supports' => array( 'title', 'editor', 'thumbnail', 'custom-fields' ),
-				'capabilities' => BIL_WP_Capabilities::editorial( $team ? 'team' : 'match', $team ? 'teams' : 'matches' ),
-				'map_meta_cap' => true,
+		register_post_type( 'bil_team', array(
+			'labels' => array( 'name' => 'Lag', 'singular_name' => 'Lag', 'add_new_item' => 'Legg til lag' ),
+			'public' => true, 'show_in_rest' => true, 'has_archive' => false,
+			'rewrite' => array( 'slug' => 'lag' ),
+			'supports' => array( 'title', 'editor', 'thumbnail', 'custom-fields' ),
+		) );
+		$auth = static fn( $allowed, $key, $id ) => current_user_can( 'edit_post', $id );
+		foreach ( array( 'level', 'spond' ) as $field ) {
+			register_post_meta( 'bil_team', 'bil_team_' . $field, array(
+				'type' => 'string', 'single' => true, 'show_in_rest' => 'level' === $field,
+				'sanitize_callback' => 'sanitize_text_field', 'auth_callback' => $auth,
 			) );
-			foreach ( $fields as $name => $field ) {
-				$args = array(
-					'type' => $field[1], 'single' => true, 'show_in_rest' => $field[2],
-					'auth_callback' => static fn( $allowed, $key, $id ) => BIL_WP_Capabilities::can_edit( (int) $id, $type ),
-					'sanitize_callback' => static function ( $value ) use ( $field ) {
-						if ( isset( $field[3] ) ) {
-							return in_array( $value, $field[3], true ) ? $value : '';
-						}
-						return 'integer' === $field[1] ? max( 0, (int) $value ) : sanitize_textarea_field( $value );
-					},
-				);
-				if ( $field[2] && isset( $field[3] ) ) {
-					$args['show_in_rest'] = array( 'schema' => array( 'enum' => $field[3] ) );
-				}
-				register_post_meta( $type, $type . '_' . $name, $args );
-			}
 		}
-		add_action( 'add_meta_boxes', array( self::class, 'boxes' ) );
-		add_action( 'save_post', array( self::class, 'save' ), 10, 2 );
+		foreach ( array( 'coaches', 'managers' ) as $field ) {
+			register_post_meta( 'bil_team', 'bil_team_' . $field, array(
+				'type' => 'array', 'single' => true, 'default' => array(),
+				'show_in_rest' => false, 'sanitize_callback' => array( self::class, 'users' ), 'auth_callback' => $auth,
+			) );
+		}
+		register_post_meta( 'bil_team', 'bil_team_training', array(
+			'type' => 'array', 'single' => true, 'default' => array(),
+			'sanitize_callback' => array( self::class, 'training' ), 'auth_callback' => $auth,
+			'show_in_rest' => array( 'schema' => array( 'items' => array(
+				'type' => 'object', 'additionalProperties' => false,
+				'properties' => array_fill_keys( array( 'day', 'from', 'to', 'place', 'map' ), array( 'type' => 'string' ) ),
+			) ) ),
+		) );
+		add_action( 'add_meta_boxes_bil_team', static function () {
+			add_meta_box( 'bil_team_details', 'Lagopplysninger', array( self::class, 'render' ), 'bil_team', 'normal', 'high' );
+		} );
+		add_action( 'save_post_bil_team', array( self::class, 'save' ) );
+		add_action( 'show_user_profile', array( self::class, 'profile' ) );
+		add_action( 'edit_user_profile', array( self::class, 'profile' ) );
+		add_action( 'personal_options_update', array( self::class, 'save_profile' ) );
+		add_action( 'edit_user_profile_update', array( self::class, 'save_profile' ) );
 	}
 
-	public static function boxes(): void {
-		foreach ( self::fields() as $type => $fields ) {
-			add_meta_box( 'bil_football', 'Fotballdata', array( self::class, 'render' ), $type, 'normal', 'high' );
+	public static function users( $value ): array {
+		return array_values( array_unique( array_filter( array_map( 'absint', is_array( $value ) ? $value : array() ), static fn( $id ) => $id && get_userdata( $id ) ) ) );
+	}
+
+	public static function training( $value ): array {
+		$result = array();
+		foreach ( is_array( $value ) ? $value : array() as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$row = array_map( static fn( $v ) => is_string( $v ) ? sanitize_text_field( $v ) : '', $row );
+			$day = $row['day'] ?? '';
+			$from = $row['from'] ?? '';
+			$to = $row['to'] ?? '';
+			$place = $row['place'] ?? '';
+			if ( ! in_array( $day, self::DAYS, true ) || ! preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $from ) || ! preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $to ) || $from >= $to || '' === $place ) {
+				continue;
+			}
+			$result[] = array( 'day' => $day, 'from' => $from, 'to' => $to, 'place' => $place, 'map' => esc_url_raw( $row['map'] ?? '', array( 'https', 'http' ) ) );
 		}
+		return $result;
+	}
+
+	private static function training_row( $index, array $row ): void {
+		$name = 'bil_training[' . $index . ']';
+		echo '<div class="bil-training-row" style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">';
+		echo '<select aria-label="Dag" name="' . esc_attr( $name . '[day]' ) . '">';
+		foreach ( self::DAYS as $day ) {
+			echo '<option' . selected( $row['day'] ?? '', $day, false ) . '>' . esc_html( $day ) . '</option>';
+		}
+		echo '</select>';
+		foreach ( array( 'from' => 'Fra', 'to' => 'Til', 'place' => 'Sted', 'map' => 'Google Maps-lenke' ) as $key => $label ) {
+			$type = in_array( $key, array( 'from', 'to' ), true ) ? 'time' : ( 'map' === $key ? 'url' : 'text' );
+			echo '<label>' . esc_html( $label ) . ' <input type="' . esc_attr( $type ) . '" name="' . esc_attr( $name . '[' . $key . ']' ) . '" value="' . esc_attr( $row[ $key ] ?? '' ) . '"></label>';
+		}
+		echo '<button type="button" class="button bil-remove-training">Fjern</button></div>';
 	}
 
 	public static function render( WP_Post $post ): void {
-		wp_nonce_field( 'bil_football_save', 'bil_football_nonce' );
-		foreach ( self::fields()[ $post->post_type ] as $name => $field ) {
-			$key = $post->post_type . '_' . $name;
-			$value = get_post_meta( $post->ID, $key, true );
-			echo '<p><label for="' . esc_attr( $key ) . '">' . esc_html( $field[0] ) . '</label><br>';
-			if ( isset( $field[3] ) ) {
-				echo '<select id="' . esc_attr( $key ) . '" name="' . esc_attr( $key ) . '"><option value="">—</option>';
-				foreach ( $field[3] as $option ) {
-					echo '<option value="' . esc_attr( $option ) . '"' . selected( $value, $option, false ) . '>' . esc_html( $option ) . '</option>';
-				}
-				echo '</select>';
-			} elseif ( in_array( $name, array( 'start', 'end' ), true ) ) {
-				echo '<input type="datetime-local" id="' . esc_attr( $key ) . '" name="' . esc_attr( $key ) . '" value="' . esc_attr( $value ? wp_date( 'Y-m-d\TH:i', (int) $value ) : '' ) . '">';
-			} elseif ( 'integer' === $field[1] ) {
-				echo '<input type="number" min="0" id="' . esc_attr( $key ) . '" name="' . esc_attr( $key ) . '" value="' . esc_attr( $value ) . '">';
-			} else {
-				echo '<textarea class="widefat" id="' . esc_attr( $key ) . '" name="' . esc_attr( $key ) . '">' . esc_textarea( $value ) . '</textarea>';
-			}
-			echo '</p>';
+		wp_nonce_field( 'bil_team_save', 'bil_team_nonce' );
+		$level = get_post_meta( $post->ID, 'bil_team_level', true );
+		echo '<p><label>Nivå <select name="bil_level">';
+		foreach ( array( 'children' => 'Barn', 'youth' => 'Ungdom', 'senior' => 'Senior' ) as $key => $label ) {
+			echo '<option value="' . esc_attr( $key ) . '"' . selected( $level, $key, false ) . '>' . esc_html( $label ) . '</option>';
 		}
+		echo '</select></label></p><p><label>Spond-kode <input name="bil_spond" value="' . esc_attr( get_post_meta( $post->ID, 'bil_team_spond', true ) ) . '"></label></p>';
+		$users = get_users( array( 'orderby' => 'display_name' ) );
+		foreach ( array( 'coaches' => 'Trenere', 'managers' => 'Lagledere' ) as $key => $label ) {
+			$ids = (array) get_post_meta( $post->ID, 'bil_team_' . $key, true );
+			echo '<fieldset><legend><strong>' . esc_html( $label ) . '</strong></legend>';
+			foreach ( $users as $user ) {
+				echo '<label style="display:block"><input type="checkbox" name="bil_' . esc_attr( $key ) . '[]" value="' . esc_attr( $user->ID ) . '"' . checked( in_array( $user->ID, $ids, false ), true, false ) . '> ' . esc_html( $user->display_name ) . '</label>';
+			}
+			echo '</fieldset>';
+		}
+		echo '<h3>Treningstider</h3><div id="bil-training">';
+		$rows = (array) get_post_meta( $post->ID, 'bil_team_training', true );
+		foreach ( $rows as $index => $row ) {
+			if ( is_array( $row ) ) {
+				self::training_row( $index, $row );
+			}
+		}
+		echo '</div><template id="bil-training-template">';
+		self::training_row( '__INDEX__', array() );
+		echo '</template><button type="button" class="button" id="bil-add-training">Legg til trening</button>';
+		?>
+		<script>
+		(function () {
+			const rows = document.getElementById('bil-training');
+			let index = rows.children.length;
+			document.getElementById('bil-add-training').addEventListener('click', function () {
+				rows.insertAdjacentHTML('beforeend', document.getElementById('bil-training-template').innerHTML.replaceAll('__INDEX__', String(index++)));
+			});
+			rows.addEventListener('click', function (event) {
+				if (event.target.matches('.bil-remove-training')) event.target.closest('.bil-training-row').remove();
+			});
+		})();
+		</script>
+		<?php
 	}
 
-	public static function save( int $id, WP_Post $post ): void {
-		$fields = self::fields()[ $post->post_type ] ?? null;
-		if ( ! $fields || ! BIL_WP_Installer::ready() || wp_is_post_revision( $id ) || wp_is_post_autosave( $id ) || ! BIL_WP_Capabilities::can_edit( $id, $post->post_type ) || ! isset( $_POST['bil_football_nonce'] ) || ! is_string( $_POST['bil_football_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['bil_football_nonce'] ) ), 'bil_football_save' ) ) {
+	public static function save( int $id ): void {
+		if ( ! current_user_can( 'edit_post', $id ) || wp_is_post_revision( $id ) || wp_is_post_autosave( $id ) || ! isset( $_POST['bil_team_nonce'] ) || ! is_string( $_POST['bil_team_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['bil_team_nonce'] ) ), 'bil_team_save' ) ) {
 			return;
 		}
-		foreach ( $fields as $name => $field ) {
-			$key = $post->post_type . '_' . $name;
-			if ( ! isset( $_POST[ $key ] ) || ! is_string( $_POST[ $key ] ) ) {
-				continue;
-			}
-			$value = trim( wp_unslash( $_POST[ $key ] ) );
-			if ( '' === $value ) {
-				delete_post_meta( $id, $key );
-				continue;
-			}
-			if ( in_array( $name, array( 'start', 'end' ), true ) ) {
-				$date = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $value, wp_timezone() );
-				if ( ! $date || $date->format( 'Y-m-d\TH:i' ) !== $value ) {
-					continue;
-				}
-				$value = $date->getTimestamp();
-			} elseif ( 'integer' === $field[1] && false === filter_var( $value, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) ) ) {
-				continue;
-			} elseif ( isset( $field[3] ) && ! in_array( $value, $field[3], true ) ) {
-				continue;
-			}
-			update_post_meta( $id, $key, $value );
+		$level = sanitize_text_field( wp_unslash( $_POST['bil_level'] ?? '' ) );
+		if ( in_array( $level, array( 'children', 'youth', 'senior' ), true ) ) {
+			update_post_meta( $id, 'bil_team_level', $level );
+		}
+		update_post_meta( $id, 'bil_team_spond', sanitize_text_field( wp_unslash( $_POST['bil_spond'] ?? '' ) ) );
+		foreach ( array( 'coaches', 'managers', 'training' ) as $key ) {
+			update_post_meta( $id, 'bil_team_' . $key, wp_unslash( $_POST[ 'bil_' . $key ] ?? array() ) );
 		}
 	}
 
-	/** Only recognize explicitly local names; numbered youth squads share one code. */
-	public static function team_code( string $name ): string {
-		$name = trim( $name );
-		if ( preg_match( '/^Bjørnevatn(?:\s+IL)?\s+([GJ]\d{1,2})(?:[\s-]+\d+)?$/iu', $name, $m ) ) {
-			return strtoupper( $m[1] );
+	public static function profile( WP_User $user ): void {
+		if ( ! current_user_can( 'edit_user', $user->ID ) ) {
+			return;
 		}
-		if ( preg_match( '/^Bjørnevatn(?:\s+IL)?\s+(Menn|Kvinner)\s+Senior\s+([AB])$/iu', $name, $m ) ) {
-			return 'senior-' . ( 'menn' === strtolower( $m[1] ) ? 'men' : 'women' ) . '-' . strtolower( $m[2] );
+		wp_nonce_field( 'bil_profile_save', 'bil_profile_nonce' );
+		echo '<h2>Klubbopplysninger</h2><table class="form-table">';
+		foreach ( array( 'phone' => 'Telefon', 'position' => 'Verv i klubben', 'photo' => 'Profilbilde (medie-ID)' ) as $key => $label ) {
+			echo '<tr><th><label for="bil_' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td><input class="regular-text" id="bil_' . esc_attr( $key ) . '" name="bil_' . esc_attr( $key ) . '" value="' . esc_attr( get_user_meta( $user->ID, 'bil_' . $key, true ) ) . '"></td></tr>';
 		}
-		return '';
+		echo '<tr><th>Offentlig kontaktinformasjon</th><td><label><input type="checkbox" name="bil_public_contact" value="1"' . checked( get_user_meta( $user->ID, 'bil_public_contact', true ), '1', false ) . '> Tillat offentlig visning av telefon og e-post</label></td></tr></table>';
 	}
 
-	public static function next_senior_match(): ?WP_Post {
-		$teams = get_posts( array( 'post_type' => 'bil_team', 'post_status' => 'publish', 'numberposts' => -1, 'meta_key' => 'bil_team_level', 'meta_value' => 'senior' ) );
-		$codes = array_filter( array_map( static fn( $team ) => get_post_meta( $team->ID, 'bil_team_code', true ), $teams ) );
-		$matches = get_posts( array(
-			'post_type' => 'bil_match', 'post_status' => 'publish', 'numberposts' => -1,
-			'meta_key' => 'bil_match_start', 'orderby' => array( 'meta_value_num' => 'ASC', 'ID' => 'ASC' ),
-			'meta_query' => array(
-				array( 'key' => 'bil_match_start', 'value' => time(), 'compare' => '>', 'type' => 'NUMERIC' ),
-				array( 'key' => 'bil_match_status', 'value' => 'scheduled' ),
-			),
-		) );
-		foreach ( $matches as $match ) {
-			foreach ( array( 'home', 'away' ) as $side ) {
-				$code = self::team_code( get_post_meta( $match->ID, 'bil_match_' . $side, true ) );
-				if ( '' !== $code && in_array( $code, $codes, true ) ) {
-					return $match;
-				}
-			}
+	public static function save_profile( int $id ): void {
+		if ( ! current_user_can( 'edit_user', $id ) || ! isset( $_POST['bil_profile_nonce'] ) || ! is_string( $_POST['bil_profile_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['bil_profile_nonce'] ) ), 'bil_profile_save' ) ) {
+			return;
 		}
-		return null;
+		foreach ( array( 'phone', 'position', 'photo' ) as $key ) {
+			$value = sanitize_text_field( wp_unslash( $_POST[ 'bil_' . $key ] ?? '' ) );
+			update_user_meta( $id, 'bil_' . $key, 'photo' === $key ? absint( $value ) : $value );
+		}
+		update_user_meta( $id, 'bil_public_contact', isset( $_POST['bil_public_contact'] ) ? '1' : '0' );
 	}
 }
