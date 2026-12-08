@@ -29,7 +29,7 @@ final class BIL_WP_Plugin {
 			'core'           => true,
 			'administration' => true,
 			'teams'          => true,
-			'matches'        => false,
+			'matches'        => true,
 			'sponsors'       => false,
 			'public-data'    => false,
 			'ticketing'      => false,
