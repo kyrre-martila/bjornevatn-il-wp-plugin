@@ -8,6 +8,7 @@ final class BIL_WP_Football {
 	private const DAYS = array( 'Mandag', 'Tirsdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lørdag', 'Søndag' );
 
 	public static function register(): void {
+		self::register_matches();
 		register_post_type( 'bil_team', array(
 			'labels' => array( 'name' => 'Lag', 'singular_name' => 'Lag', 'add_new_item' => 'Legg til lag' ),
 			'public' => true, 'show_in_rest' => true, 'has_archive' => false,
@@ -43,6 +44,84 @@ final class BIL_WP_Football {
 		add_action( 'edit_user_profile', array( self::class, 'profile' ) );
 		add_action( 'personal_options_update', array( self::class, 'save_profile' ) );
 		add_action( 'edit_user_profile_update', array( self::class, 'save_profile' ) );
+	}
+
+	private static function register_matches(): void {
+		register_post_type( 'bil_match', array(
+			'labels' => array( 'name' => 'Kamper', 'singular_name' => 'Kamp', 'add_new_item' => 'Legg til kamp' ),
+			'public' => true, 'show_in_rest' => true, 'has_archive' => false,
+			'rewrite' => array( 'slug' => 'kamp' ),
+			'supports' => array( 'title', 'custom-fields' ),
+		) );
+		foreach ( self::match_fields() as $key => $label ) {
+			$integer = in_array( $key, array( 'start', 'team' ), true );
+			register_post_meta( 'bil_match', 'bil_match_' . $key, array(
+				'type' => $integer ? 'integer' : 'string', 'single' => true, 'show_in_rest' => true,
+				'sanitize_callback' => 'team' === $key ? array( self::class, 'match_team' ) : ( $integer ? 'absint' : 'sanitize_text_field' ),
+				'auth_callback' => static fn( $allowed, $key, $id ) => current_user_can( 'edit_post', $id ),
+			) );
+		}
+		add_action( 'add_meta_boxes_bil_match', static function () {
+			add_meta_box( 'bil_match_details', 'Kampopplysninger', array( self::class, 'render_match' ), 'bil_match', 'normal', 'high' );
+		} );
+		add_action( 'save_post_bil_match', array( self::class, 'save_match' ) );
+	}
+
+	private static function match_fields(): array {
+		return array( 'home' => 'Hjemmelag', 'away' => 'Bortelag', 'start' => 'Kampstart', 'venue' => 'Bane', 'competition' => 'Serie / cup', 'team' => 'BIL-lag' );
+	}
+
+	public static function match_team( $value ): int {
+		$id = absint( $value );
+		return 'bil_team' === get_post_type( $id ) && $id ? $id : 0;
+	}
+
+	public static function render_match( WP_Post $post ): void {
+		wp_nonce_field( 'bil_match_save', 'bil_match_nonce' );
+		foreach ( self::match_fields() as $key => $label ) {
+			$name = 'bil_match_' . $key;
+			$value = get_post_meta( $post->ID, $name, true );
+			echo '<p><label for="' . esc_attr( $name ) . '">' . esc_html( $label ) . '</label><br>';
+			if ( 'team' === $key ) {
+				echo '<select id="' . esc_attr( $name ) . '" name="' . esc_attr( $name ) . '"><option value="0">Velg lag</option>';
+				foreach ( get_posts( array( 'post_type' => 'bil_team', 'post_status' => 'publish', 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) ) as $team ) {
+					echo '<option value="' . esc_attr( $team->ID ) . '"' . selected( $value, $team->ID, false ) . '>' . esc_html( $team->post_title ) . '</option>';
+				}
+				echo '</select>';
+			} else {
+				$type = 'start' === $key ? 'datetime-local' : 'text';
+				if ( 'start' === $key ) {
+					$value = $value ? wp_date( 'Y-m-d\TH:i', (int) $value ) : '';
+				}
+				echo '<input class="regular-text" type="' . esc_attr( $type ) . '" id="' . esc_attr( $name ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '">';
+			}
+			echo '</p>';
+		}
+	}
+
+	public static function save_match( int $id ): void {
+		if ( ! current_user_can( 'edit_post', $id ) || wp_is_post_revision( $id ) || wp_is_post_autosave( $id ) || ! isset( $_POST['bil_match_nonce'] ) || ! is_string( $_POST['bil_match_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['bil_match_nonce'] ) ), 'bil_match_save' ) ) {
+			return;
+		}
+		foreach ( self::match_fields() as $key => $label ) {
+			$name = 'bil_match_' . $key;
+			if ( ! isset( $_POST[ $name ] ) || ! is_string( $_POST[ $name ] ) ) {
+				continue;
+			}
+			$value = sanitize_text_field( wp_unslash( $_POST[ $name ] ) );
+			if ( '' === $value || ( 'team' === $key && '0' === $value ) ) {
+				delete_post_meta( $id, $name );
+				continue;
+			}
+			if ( 'start' === $key ) {
+				$date = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $value, wp_timezone() );
+				if ( ! $date || $date->format( 'Y-m-d\TH:i' ) !== $value ) {
+					continue;
+				}
+				$value = $date->getTimestamp();
+			}
+			update_post_meta( $id, $name, $value );
+		}
 	}
 
 	public static function users( $value ): array {
