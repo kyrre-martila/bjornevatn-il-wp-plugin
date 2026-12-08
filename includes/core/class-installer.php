@@ -36,7 +36,9 @@ final class BIL_WP_Installer {
 			wp_die( esc_html__( 'Nettverksaktivering støttes ikke.', 'bjornevatn-il' ) );
 		}
 		// Keep administration available on failure so an authorized user can retry.
-		self::install();
+		if ( true === self::install() ) {
+			delete_option( 'rewrite_rules' );
+		}
 	}
 
 	/** Connection-owned advisory lock: released on process/connection death, no stale lease stealing. */

@@ -9,6 +9,7 @@ final class BIL_WP_Plugin {
 		require_once __DIR__ . '/core/class-capabilities.php';
 		require_once __DIR__ . '/core/class-installer.php';
 		require_once __DIR__ . '/admin/class-admin.php';
+		require_once __DIR__ . '/core/class-football.php';
 		register_activation_hook( BIL_WP_FILE, array( BIL_WP_Installer::class, 'activate' ) );
 		add_action( 'plugins_loaded', array( self::class, 'boot' ) );
 	}
@@ -16,14 +17,19 @@ final class BIL_WP_Plugin {
 	public static function boot(): void {
 		// Only implemented modules may register hooks. No automatic discovery.
 		BIL_WP_Admin::register();
+		add_action( 'init', static function () {
+			if ( BIL_WP_Installer::ready() ) {
+				BIL_WP_Football::register();
+			}
+		} );
 	}
 
 	public static function modules(): array {
 		return array(
 			'core'           => true,
 			'administration' => true,
-			'teams'          => false,
-			'matches'        => false,
+			'teams'          => true,
+			'matches'        => true,
 			'sponsors'       => false,
 			'public-data'    => false,
 			'ticketing'      => false,
