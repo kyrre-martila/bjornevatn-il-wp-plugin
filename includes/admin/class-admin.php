@@ -41,7 +41,7 @@ final class BIL_WP_Admin {
 
 	public static function overview(): void {
 		self::authorize();
-		echo '<div class="wrap"><h1>Bjørnevatn IL</h1><p>' . esc_html__( 'Administrer lag og kamper. Sponsorer, billetter og utleie kommer senere.', 'bjornevatn-il' ) . '</p></div>';
+		echo '<div class="wrap"><h1>Bjørnevatn IL</h1><p>' . esc_html__( 'Administrer lag. Kamper, sponsorer, billetter og utleie kommer senere.', 'bjornevatn-il' ) . '</p></div>';
 	}
 
 	public static function settings(): void {
