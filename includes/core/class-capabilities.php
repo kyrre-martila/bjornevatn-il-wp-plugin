@@ -87,6 +87,22 @@ final class BIL_WP_Capabilities {
 		}
 	}
 
+	public static function install_football(): void {
+		foreach ( array( 'administrator', 'bil_club_administrator' ) as $name ) {
+			$role = get_role( $name );
+			if ( ! $role ) {
+				throw new RuntimeException( 'football_role_missing' );
+			}
+			foreach ( array( 'team' => 'teams', 'match' => 'matches' ) as $singular => $plural ) {
+				$caps = self::editorial( $singular, $plural );
+				unset( $caps['edit_post'], $caps['read_post'], $caps['delete_post'] );
+				foreach ( $caps as $cap ) {
+					$role->add_cap( $cap );
+				}
+			}
+		}
+	}
+
 	/** Standard WP object mapping plus an explicit domain/type boundary. */
 	public static function can_edit( int $post_id, string $post_type ): bool {
 		if ( $post_id < 1 || ! in_array( $post_type, array( 'bil_team', 'bil_match', 'bil_sponsor' ), true ) ) {
