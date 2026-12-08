@@ -1,16 +1,16 @@
-# Bjørnevatn IL – WordPress plugin 0.2.0
+# Bjørnevatn IL – WordPress plugin 0.3.0
 
 Modular foundation for a clean WordPress installation. Core installation, separate capabilities, Norwegian overview/settings/diagnostics and release tooling are implemented. The plugin works without WooCommerce.
 
-Teams, matches, sponsors, public data endpoints, ticketing, season passes, admission and rental are **not implemented or enabled**. Old 0.1.0 code is quarantined for reference and omitted from releases. No products, tickets, artifacts or imports are created. There is no 0.1.0 compatibility or data migration.
+Native team and match post types are implemented. Sponsors, ticketing, season passes, admission and rental are not implemented. Old 0.1.0 code is quarantined for reference and omitted from releases. No products, tickets, artifacts or imports are created. There is no 0.1.0 compatibility or data migration.
 
 ## Installation
 
 Requirements: PHP 8.3+, WordPress 7.0+, MySQL 8.4+ or MariaDB 10.11+, single site. Tested combinations and limits are recorded in [runtime requirements](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/RUNTIME.md). WooCommerce, PDF/QR extensions and page builders are not required. Multisite is unsupported and activation is rejected.
 
 1. Build with `python3 tools/build.py` or download the ZIP artifact from the Foundation CI workflow.
-2. Upload `dist/bjornevatn-il-wp-plugin-0.2.0.zip` through WordPress Plugins → Add New → Upload Plugin and activate.
-3. Open **Bjørnevatn IL → Diagnostikk**. Plugin version 0.2.0 and installed schema 2 should appear.
+2. Upload `dist/bjornevatn-il-wp-plugin-0.3.0.zip` through WordPress Plugins → Add New → Upload Plugin and activate.
+3. Open **Bjørnevatn IL → Diagnostikk**. Plugin version 0.3.0 and installed schema 2 should appear.
 4. If installation failed, correct database/runtime access and use **Fullfør installasjon / prøv igjen**. Settings writes stay blocked until installation completes.
 5. Under **Innstillinger**, set the club name. Assign dedicated club roles deliberately through WordPress user administration; do not give inspectors administrator access.
 
@@ -35,9 +35,9 @@ npm test
 
 Node 24 is used for developer JS checks. Composer dependencies are locked development tools; there are no foundation runtime dependencies. `setup-wp.sh` creates a disposable WordPress installation inside the test container and refuses to reset an installed database. Tests mutate **only** that test database. Keep setup and integration checks in the same container command because `/tmp` is container-local. For native PHP development use the same commands, a dedicated `bil_test` database, and `WP_DB_HOST`/`WP_DB_PASSWORD`; never point these tests at shared or production data.
 
-The PHP integration suite loads real WordPress and exercises options, roles, object mapping, hooks, database locks and activation. It is not a WooCommerce checkout or mobile camera suite. CI executes tests on every PHP/WordPress matrix cell and smoke-installs the built ZIP. `npm run lint` uses ESLint for maintained tooling and syntax checks only for quarantined scanner assets.
+The PHP integration suite loads real WordPress and exercises options, roles, object mapping, hooks, database locks and activation. It is not a WooCommerce checkout or mobile camera suite. Manually dispatched CI executes tests on every PHP/WordPress matrix cell and smoke-installs the built ZIP. `npm run lint` uses ESLint for maintained tooling and syntax checks only for quarantined scanner assets.
 
-`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only five PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
+`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only six PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
 
 ## Project documentation
 
