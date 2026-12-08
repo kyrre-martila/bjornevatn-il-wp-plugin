@@ -41,10 +41,6 @@ jobs:
           cache: npm
       - run: composer install --no-interaction --prefer-dist
       - run: composer validate --strict
-      - name: Generate formatting patch for review
-        run: |
-          vendor/bin/phpcbf includes/core/class-football.php || test "$?" -eq 1
-          git diff -- includes/core/class-football.php
       - run: composer lint
       - run: find bjornevatn-il-wp-plugin.php includes tests -name '*.php' -not -path '*/qr-lib/*' -print0 | xargs -0 -n1 php -l
       - run: npm ci --ignore-scripts && npm run lint && npm test
