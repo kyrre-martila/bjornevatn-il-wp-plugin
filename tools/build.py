@@ -8,9 +8,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     'bjornevatn-il-wp-plugin.php', 'includes/class-plugin.php',
     'includes/core/class-capabilities.php', 'includes/core/class-installer.php',
-    'includes/admin/class-admin.php', 'README.md', 'LICENSE',
+    'includes/core/class-football.php', 'includes/admin/class-admin.php', 'README.md', 'LICENSE',
 ]
-TARGET = ROOT / 'dist/bjornevatn-il-wp-plugin-0.2.0.zip'
+TARGET = ROOT / 'dist/bjornevatn-il-wp-plugin-0.3.0.zip'
 TARGET.parent.mkdir(exist_ok=True)
 with ZipFile(TARGET, 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
     for name in sorted(FILES):
