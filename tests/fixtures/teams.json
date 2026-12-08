@@ -1,0 +1,37 @@
+{
+  "synthetic": true,
+  "contract_version": "draft-1",
+  "items": [
+    {
+      "id": 101,
+      "slug": "synthetic-junior",
+      "name": "Eksempellaget",
+      "description_html": "<p>Syntetisk lag for layoutarbeid.</p>",
+      "status": "publish",
+      "display_order": 10,
+      "featured_image_id": 901,
+      "hero_image_id": 902,
+      "staff": [
+        {
+          "key": "coach-1",
+          "role": "coach",
+          "name": "Eksempel Trener",
+          "email": "coach@example.test"
+        }
+      ],
+      "training_rules": [
+        {
+          "key": "training-1",
+          "weekday": 2,
+          "start_local": "18:00",
+          "end_local": "19:30",
+          "timezone": "Europe/Oslo",
+          "location": "Eksempelbanen",
+          "valid_from": "2027-01-01",
+          "valid_to": "2027-06-30"
+        }
+      ],
+      "spond": null
+    }
+  ]
+}

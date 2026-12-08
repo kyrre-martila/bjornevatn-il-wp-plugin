@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -328,4 +331,6 @@ function bil_wp_pdf_redirect_with_status(int $ticket_id, string $status): void {
 
     wp_safe_redirect($redirect_url);
     exit;
+}
+
 }

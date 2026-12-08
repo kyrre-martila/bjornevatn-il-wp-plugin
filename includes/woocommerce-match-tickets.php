@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -185,4 +188,6 @@ function bil_wp_wc_match_get_match_label(int $match_sale_id, WC_Order_Item_Produ
     }
 
     return '';
+}
+
 }

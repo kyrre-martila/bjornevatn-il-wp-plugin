@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -311,4 +314,6 @@ function bil_wp_save_ticket_meta(int $post_id): void {
 
         update_post_meta($post_id, $meta_key, $value);
     }
+}
+
 }

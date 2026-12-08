@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -28,4 +31,6 @@ function bil_wp_render_admin_menu_page(): void {
 
 function bil_wp_register_admin_menu_hooks(): void {
     add_action('admin_menu', 'bil_wp_register_admin_menu');
+}
+
 }

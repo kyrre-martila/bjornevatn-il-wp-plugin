@@ -6,7 +6,23 @@ Audited on 2026-12-04 against `8a2a4167c106eda3b607364154c1059dfeb1e50a` (`main`
 
 This is a static technical audit, not a penetration test or a production certification. No WordPress installation, WooCommerce runtime, database, production data or live FIKS response was available. At audit time production-data status was unverified. **Owner decision confirmed 2026-12-05:** no production data exists; the website will use a clean WordPress installation. Bundled third-party code was inventoried and its integration reviewed; it has not received a complete independent security review. Proposed behavior is in [ARCHITECTURE.md](ARCHITECTURE.md); sequencing is in [ROADMAP.md](ROADMAP.md).
 
-## Current implementation inventory
+## Phase 1 remediation status (0.2.0)
+
+This section records subsequent implementation evidence. All original findings and baseline line references below remain historical facts; disabling obsolete code does **not** close the replacement domain findings.
+
+| Findings | Current status / supporting evidence |
+| --- | --- |
+| A01, A02, A13, A17 (import/identity/time/queries) | Contained, replacement open. Importer and sales helpers cannot be declared by direct include; bootstrap never registers them; no list-view backfills or import jobs. `FoundationTest::test_legacy_entry_points_are_unreachable_even_when_included` and `test_public_requests_do_not_install_or_repair` |
+| A03–A10, A12, A18 (ticketing/artifacts/commerce/admission) | Contained, replacement open. All old product/issuance/cleanup/artifact/scanner files quarantined and omitted from ZIP; no Woo callbacks or AJAX/action mutations. Containment test dispatches legacy action/Woo/job hooks and verifies no new posts; no checkout, QR, HPOS or admission correctness claim |
+| A11 (permissions) | Foundation remediated; future domain acceptance open. Explicit dedicated role grants, mapped object helper and POST/nonce/capability checks. Integration tests cover scoped roles, anonymous/direct requests, object type/mapped permissions, CSRF and schema-blocked settings writes. Inspector has no settings or override access |
+| A14 (errors/prerequisites/recovery) | Foundation remediated; importer/artifact recovery open. Norwegian diagnostics, prerequisites, redacted failure marker, ordered checkpoints, concurrent installer/write exclusion, failure/retry tests and first-install recovery before capabilities exist |
+| A15 (tests/CI/build/runtime) | Foundation tooling implemented. Locked PHPUnit/WPCS/ESLint tools; actual real-WP tests in CI; deterministic allowlisted ZIP and clean packaged activation/deactivation without Woo. See [exact verification](VERIFICATION.md), [runtime matrix](RUNTIME.md), `.github/workflows/ci.yml`, `tools/verify-build.py` |
+| A16 (migrations/public contracts) | Migrations implemented and failure-tested. Website schemas and synthetic fixtures documented; runtime public endpoints remain Phase 5 work, not claimed implemented |
+| A19 (UI/packaging/dependencies) | New foundation UI is Norwegian; no unused vendor/QR/scanner code in release. Historical library origin/collision review remains open before reuse. Original third-party licenses are preserved in the repository |
+
+No production data was imported, no domain modules were enabled and no live website was contacted. Future role/publication/hero/source/commercial/rental decisions remain with the owner. The [roadmap](ROADMAP.md) records Phase 1 status separately from later production gates.
+
+## Current implementation inventory (audited 0.1.0 baseline)
 
 | Area | Actual implementation and entry points |
 | --- | --- |

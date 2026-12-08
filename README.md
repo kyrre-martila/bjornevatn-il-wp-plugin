@@ -1,55 +1,50 @@
-# Bjørnevatn IL – WP Plugin
+# Bjørnevatn IL – WordPress plugin 0.2.0
 
-Felles WordPress-plugin for Bjørnevatn Idrettslag.
+Modular foundation for a clean WordPress installation. Core installation, separate capabilities, Norwegian overview/settings/diagnostics and release tooling are implemented. The plugin works without WooCommerce.
 
-## Innhold (under utvikling)
-- Sesongkort
-- Kampbilletter
-- PDF + QR-kode
-- Kampimport-integrasjon
-- WooCommerce-integrasjon
-- Privat billettregister (CPT) for genererte billetter
+Teams, matches, sponsors, public data endpoints, ticketing, season passes, admission and rental are **not implemented or enabled**. Old 0.1.0 code is quarantined for reference and omitted from releases. No products, tickets, artifacts or imports are created. There is no 0.1.0 compatibility or data migration.
 
 ## Installation
-Når WooCommerce er aktivt vil pluginen auto-opprette produktene med SKU-ene `BIL-SEASON` og `BIL-MATCH` om de mangler, og lagrer ID-ene som plugin-opsjoner.
 
-Sesongkortet (SKU `BIL-SEASON`) viser en sesongvelger, krever navn per billett basert på antall, og lagrer valgt sesongår samt deltakerlisten på ordrelinjene under meta-feltet `Navn på eier`.
-Når en ordre med Sesongkort markeres som fullført, opprettes det billetter i CPT-en `billett` per deltaker. Dersom ordren går bort fra status fullført eller slettes, slettes tilhørende billetter.
+Requirements: PHP 8.3+, WordPress 7.0+, MySQL 8.4+ or MariaDB 10.11+, single site. Tested combinations and limits are recorded in [runtime requirements](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/RUNTIME.md). WooCommerce, PDF/QR extensions and page builders are not required. Multisite is unsupported and activation is rejected.
 
-Kampbilletten (SKU `BIL-MATCH`) viser en kampvelger, krever navn per billett basert på antall, og lagrer valgt `billettsalg_kamp_id` samt deltakerlisten på ordrelinjene under meta-feltet `Navn på eier`.
-Når en ordre med Kampbillett markeres som fullført, opprettes det billetter i CPT-en `billett` per deltaker.
+1. Build with `python3 tools/build.py` or download the ZIP artifact from the Foundation CI workflow.
+2. Upload `dist/bjornevatn-il-wp-plugin-0.2.0.zip` through WordPress Plugins → Add New → Upload Plugin and activate.
+3. Open **Bjørnevatn IL → Diagnostikk**. Plugin version 0.2.0 and installed schema 2 should appear.
+4. If installation failed, correct database/runtime access and use **Fullfør installasjon / prøv igjen**. Settings writes stay blocked until installation completes.
+5. Under **Innstillinger**, set the club name. Assign dedicated club roles deliberately through WordPress user administration; do not give inspectors administrator access.
 
-### Kampbillett: velg kamp på produktsiden
-Kampbilletten viser en påkrevd nedtrekksliste med aktive `billettsalg_kamp`-innlegg. Valget lagres på handlekurvlinjen og som ordrelinjemeta (`billettsalg_kamp_id`, `bil_match_key`, `bil_match_label`) slik at billettgenerering vet hvilken kamp som er kjøpt.
+No live website deployment is part of this release. Deactivation and plugin deletion have no data-erasure handler. See [installation and recovery](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/INSTALLATION.md) before future upgrades. The root `LICENSE` applies to foundation code; third-party reference code retains its own licenses in the repository and is not included in the ZIP.
 
-## Mål
-Én samlet plugin for klubbens digitale løsninger.
+## Local development and checks
 
-## Adminmeny
-Alle funksjoner i pluginen ligger under administrasjonsmenyen **Bjørnevatn IL**.
+Use Docker Compose v2 (isolated disposable test database). No external service or production credentials are needed:
 
-### Bjørnevatn IL
-- **Dashboard** (status og hurtiglenker)
-- **Innstillinger** (sesong, forhåndssalg og klubbinfo)
+```sh
+docker compose build test
+docker compose run --rm test composer install --no-interaction
+docker compose run --rm test composer validate --strict
+docker compose run --rm test composer lint
+docker compose run --rm test sh -c "find includes tests -name '*.php' -not -path '*/qr-lib/*' -print0 | xargs -0 -n1 php -l"
+docker compose run --rm test composer test:unit
+docker compose run --rm test bash -c 'bash tools/setup-wp.sh && composer test:integration && python3 tools/build.py && python3 tools/verify-build.py && bash tools/smoke-package.sh'
+npm ci --ignore-scripts
+npm run lint
+npm test
+```
 
-## Billettsalg per kamp (adminflyt)
-1. Importer kamper (fotballkamp) via kampimport.
-2. Åpne ønsket kamp i admin og bruk metaboxen **Billettsalg**.
-3. Klikk **Aktiver billettsalg** for å opprette/oppdatere et stabilt `billettsalg_kamp`-innlegg som lagrer kampdetaljene uavhengig av reimport.
+Node 24 is used for developer JS checks. Composer dependencies are locked development tools; there are no foundation runtime dependencies. `setup-wp.sh` creates a disposable WordPress installation inside the test container and refuses to reset an installed database. Tests mutate **only** that test database. Keep setup and integration checks in the same container command because `/tmp` is container-local. For native PHP development use the same commands, a dedicated `bil_test` database, and `WP_DB_HOST`/`WP_DB_PASSWORD`; never point these tests at shared or production data.
 
-## PDF-billetter
-PDF kan genereres manuelt på billett-innlegget i admin via knappene **Generer PDF** eller **Regenerer PDF**. Når PDF er tilgjengelig kan du åpne den direkte med **Åpne billett (PDF)**. Krever DomPDF som ligger i `/lib` (allerede inkludert i repo). 
+The PHP integration suite loads real WordPress and exercises options, roles, object mapping, hooks, database locks and activation. It is not a WooCommerce checkout or mobile camera suite. CI executes tests on every PHP/WordPress matrix cell and smoke-installs the built ZIP. `npm run lint` uses ESLint for maintained tooling and syntax checks only for quarantined scanner assets.
 
-## QR-koder og scanning
-Hver billett kan få en QR-kode basert på `unik_kode`. QR-koden genereres manuelt i billettens adminvisning med knappene **Generer QR** eller **Regenerer QR**, og lagres som vedlegg i `wp_upload_dir()/billetter/qr/` med filnavn `{unik_kode}.png`.
+`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only five PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
 
-Under administrasjonsmenyen **Bjørnevatn IL** ligger siden **Scan billetter**. Den er mobilvennlig og bruker kameraet til å skanne QR-koder. Skanninger valideres mot billettregisteret og logger antall skanninger samt tidspunkt og bruker for første og siste skann. Ved behov kan en administrator godkjenne allerede skannede billetter via en «Godkjenn likevel»-knapp.
+## Project documentation
 
-## Technical documentation
-
-- [Technical audit](docs/AUDIT.md): verified implementation, risks, compatibility limits and open owner decisions.
-- [Architecture proposal](docs/ARCHITECTURE.md): incremental module/data design and migration alternatives.
-- [Development roadmap](docs/ROADMAP.md): prioritized, independently reviewable PRs and production gates.
-- [Development instructions](AGENTS.md): repository conventions, security, testing and compatibility rules.
-
-These documents describe the audited baseline and proposed expansion. They do not certify production readiness, HPOS/block checkout compatibility or completed future features.
+- [Architecture and current foundation](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/ARCHITECTURE.md)
+- [Roadmap and implementation status](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/ROADMAP.md)
+- [Historical audit and remediation evidence](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/AUDIT.md)
+- [Draft website contracts](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/WEBSITE-CONTRACTS.md) and [synthetic fixtures](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/tests/fixtures)
+- [Installation, migrations and permissions](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/INSTALLATION.md)
+- [Runtime matrix](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/RUNTIME.md) and [verification results](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/VERIFICATION.md)
+- [Repository instructions](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/AGENTS.md)

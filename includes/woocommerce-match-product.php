@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -394,4 +397,6 @@ function bil_wp_wc_match_validate_active_matches(): void {
             return;
         }
     }
+}
+
 }

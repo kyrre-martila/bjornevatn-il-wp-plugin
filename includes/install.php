@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -95,4 +98,6 @@ function bil_wp_ensure_product_by_sku(string $sku, string $name): int {
 function bil_wp_update_product_for_sku(int $product_id, string $sku): void {
     update_post_meta($product_id, '_sku', $sku);
     update_post_meta($product_id, '_virtual', 'yes');
+}
+
 }

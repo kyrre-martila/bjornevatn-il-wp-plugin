@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -51,4 +54,6 @@ function bil_wp_wc_delete_tickets_for_order(int $order_id): void {
     foreach ($tickets as $ticket_id) {
         wp_delete_post((int) $ticket_id, true);
     }
+}
+
 }

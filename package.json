@@ -1,0 +1,11 @@
+{
+  "name": "bjornevatn-il-foundation-checks",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24"},
+  "scripts": {
+    "lint": "eslint tools/*.mjs && node --check assets/js/bil-wp-scan.js && node --check assets/js/jsqr.js",
+    "test": "node tools/verify-contracts.mjs"
+  },
+  "devDependencies": {"eslint": "^10.0.0"}
+}

@@ -1,0 +1,42 @@
+{
+  "synthetic": true,
+  "contract_version": "draft-1",
+  "items": [
+    {
+      "id": 201,
+      "slug": "synthetic-match",
+      "home_name": "Eksempellaget",
+      "away_name": "Testlaget",
+      "club_team_ids": [
+        101
+      ],
+      "kickoff_utc": "2027-05-10T16:00:00Z",
+      "source_timezone": "Europe/Oslo",
+      "venue": "Eksempelbanen",
+      "competition": "Syntetisk serie",
+      "season": "synthetic-2027",
+      "status": "scheduled",
+      "priority": 50,
+      "hero_override_id": null,
+      "hero_image_id": 902
+    },
+    {
+      "id": 202,
+      "slug": "synthetic-tbd",
+      "home_name": "Eksempellaget",
+      "away_name": "Testlaget",
+      "club_team_ids": [
+        101
+      ],
+      "kickoff_utc": null,
+      "source_timezone": "Europe/Oslo",
+      "venue": "Eksempelbanen",
+      "competition": "Syntetisk serie",
+      "season": "synthetic-2027",
+      "status": "tbd",
+      "priority": 0,
+      "hero_override_id": null,
+      "hero_image_id": 902
+    }
+  ]
+}

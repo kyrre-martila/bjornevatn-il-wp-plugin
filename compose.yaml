@@ -1,0 +1,25 @@
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: test
+      MARIADB_DATABASE: bil_test
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  test:
+    build:
+      context: .
+      dockerfile: tools/Dockerfile
+    volumes:
+      - .:/app
+    environment:
+      COMPOSER_ROOT_VERSION: 0.2.0
+      WP_DB_HOST: db
+      WP_DB_PASSWORD: test
+      WP_VERSION: ${WP_VERSION:-7.1.5}
+    depends_on:
+      db:
+        condition: service_healthy

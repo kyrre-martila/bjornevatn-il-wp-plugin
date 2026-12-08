@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -290,4 +293,6 @@ function bil_wp_wc_season_is_valid_year(int $year): bool {
     $years = bil_wp_wc_season_get_available_years();
 
     return in_array($year, $years, true);
+}
+
 }

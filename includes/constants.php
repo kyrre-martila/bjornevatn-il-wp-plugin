@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -47,3 +50,5 @@ define('BIL_OPT_CLUB_NAME', 'bil_club_name');
 define('BIL_OPT_CLUB_LOGO_URL', 'bil_club_logo_url');
 define('BIL_OPT_SEASON_YEAR_CURRENT', 'bil_season_year_current');
 define('BIL_OPT_SEASON_YEAR_NEXT_ENABLED', 'bil_season_year_next_enabled');
+
+}

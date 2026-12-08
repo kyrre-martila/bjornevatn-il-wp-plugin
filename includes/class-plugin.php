@@ -1,43 +1,35 @@
 <?php
-if (!defined('ABSPATH')) {
-    exit;
+/** Explicit foundation module registration. */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
 }
 
 final class BIL_WP_Plugin {
+	public static function register(): void {
+		require_once __DIR__ . '/core/class-capabilities.php';
+		require_once __DIR__ . '/core/class-installer.php';
+		require_once __DIR__ . '/admin/class-admin.php';
+		register_activation_hook( BIL_WP_FILE, array( BIL_WP_Installer::class, 'activate' ) );
+		add_action( 'plugins_loaded', array( self::class, 'boot' ) );
+	}
 
-    public function init(): void {
-        add_action('plugins_loaded', [$this, 'boot']);
-    }
+	public static function boot(): void {
+		// Only implemented modules may register hooks. No automatic discovery.
+		BIL_WP_Admin::register();
+	}
 
-    public function boot(): void {
-        require_once BIL_WP_DIR . 'includes/admin-dashboard.php';
-        require_once BIL_WP_DIR . 'includes/admin-menu.php';
-        require_once BIL_WP_DIR . 'includes/admin-settings.php';
-        require_once BIL_WP_DIR . 'includes/install.php';
-        require_once BIL_WP_DIR . 'includes/kampimporter.php';
-        require_once BIL_WP_DIR . 'includes/match-sales.php';
-        require_once BIL_WP_DIR . 'includes/qr.php';
-        require_once BIL_WP_DIR . 'includes/pdf.php';
-        require_once BIL_WP_DIR . 'includes/tickets.php';
-        require_once BIL_WP_DIR . 'includes/woocommerce-match-product.php';
-        require_once BIL_WP_DIR . 'includes/woocommerce-match-tickets.php';
-        require_once BIL_WP_DIR . 'includes/woocommerce-season-product.php';
-        require_once BIL_WP_DIR . 'includes/woocommerce-season-tickets.php';
-        require_once BIL_WP_DIR . 'includes/woocommerce-ticket-cleanup.php';
-
-        bil_wp_register_admin_menu_hooks();
-        bil_wp_register_admin_dashboard_hooks();
-        bil_wp_register_admin_settings_hooks();
-        bil_wp_register_installer();
-        bil_wp_register_kampimporter_hooks();
-        bil_wp_register_match_sales_hooks();
-        bil_wp_register_qr_hooks();
-        bil_wp_register_pdf_hooks();
-        bil_wp_register_ticket_hooks();
-        bil_wp_register_wc_match_product_hooks();
-        bil_wp_register_wc_match_ticket_hooks();
-        bil_wp_register_wc_season_product_hooks();
-        bil_wp_register_wc_season_ticket_hooks();
-        bil_wp_register_wc_ticket_cleanup_hooks();
-    }
+	public static function modules(): array {
+		return array(
+			'core'           => true,
+			'administration' => true,
+			'teams'          => false,
+			'matches'        => false,
+			'sponsors'       => false,
+			'public-data'    => false,
+			'ticketing'      => false,
+			'woocommerce'    => false,
+			'admission'      => false,
+			'rental'         => false,
+		);
+	}
 }

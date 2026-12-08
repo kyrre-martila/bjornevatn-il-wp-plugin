@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+WP_PATH=${WP_PATH:-/tmp/bil-wordpress}
+base_wp() { php /tmp/bil-wp-cli.phar --allow-root --path="$WP_PATH" "$@"; }
+# Create/drop only our own disposable database, never reset an existing installation.
+package_db="bil_package_${RANDOM}_${RANDOM}"
+package_path=$(mktemp -d /tmp/bil-package-XXXXXX)
+base_wp db query "CREATE DATABASE $package_db"
+cleanup() { base_wp db query "DROP DATABASE $package_db"; rm -rf "$package_path"; }
+trap cleanup EXIT
+WP_PATH="$package_path" WP_DB_NAME="$package_db" bash tools/setup-wp.sh
+wp() { php /tmp/bil-wp-cli.phar --allow-root --path="$package_path" "$@"; }
+wp plugin install "$(pwd)/dist/bjornevatn-il-wp-plugin-0.2.0.zip" --activate
+wp eval 'if (!BIL_WP_Installer::ready()) { throw new Exception("Packaged installation is not ready"); } if (function_exists("kampimporter_hent")) { throw new Exception("Legacy importer loaded"); } echo "Packaged plugin active without WooCommerce; schema ready.\n";'
+wp plugin deactivate bjornevatn-il-wp-plugin
+wp eval 'if (2 !== (int) get_option("bil_schema_version")) { throw new Exception("Deactivation erased schema state"); }'

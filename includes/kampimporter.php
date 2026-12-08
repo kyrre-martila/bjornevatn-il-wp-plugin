@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 /*
  * Plugin Snippet: WP Kampimporter v.0.30
  * Importerer kommende kamper fra fotball.no (FIKS)
@@ -177,4 +180,6 @@ function bil_wp_handle_kampimport(): void {
 
     wp_safe_redirect($redirect);
     exit;
+}
+
 }

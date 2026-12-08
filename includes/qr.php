@@ -1,4 +1,7 @@
 <?php
+/** Quarantined reference: deliberately unreachable, including direct includes. */
+if ( false ) {
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -326,4 +329,6 @@ function bil_wp_build_scan_response(int $ticket_id, int $scan_count): array {
             'last_scanned_by' => (string) get_post_meta($ticket_id, BIL_META_LAST_SCANNED_BY, true),
         ],
     ];
+}
+
 }
