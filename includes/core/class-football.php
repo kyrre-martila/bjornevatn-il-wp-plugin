@@ -44,7 +44,8 @@ final class BIL_WP_Football {
 			add_meta_box( 'bil_team_details', 'Lagopplysninger', array( self::class, 'render' ), 'bil_team', 'normal', 'high' );
 		} );
 		add_action( 'admin_notices', static function () {
-			if ( isset( $_GET['bil_training_invalid'] ) && '1' === $_GET['bil_training_invalid'] ) {
+			// Read-only notice; no state change or user-supplied output.
+			if ( isset( $_GET['bil_training_invalid'] ) && '1' === $_GET['bil_training_invalid'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 				echo '<div class="notice notice-error"><p>Treningstidene ble ikke lagret. Kontroller dag, klokkeslett og sted.</p></div>';
 			}
 		} );
@@ -184,7 +185,7 @@ final class BIL_WP_Football {
 			$ids = (array) get_post_meta( $post->ID, 'bil_team_' . $key, true );
 			echo '<fieldset><legend><strong>' . esc_html( $label ) . '</strong></legend>';
 			foreach ( $users as $user ) {
-				echo '<label style="display:block"><input type="checkbox" name="bil_' . esc_attr( $key ) . '[]" value="' . esc_attr( $user->ID ) . '"' . checked( in_array( $user->ID, $ids, false ), true, false ) . '> ' . esc_html( $user->display_name ) . '</label>';
+				echo '<label style="display:block"><input type="checkbox" name="bil_' . esc_attr( $key ) . '[]" value="' . esc_attr( $user->ID ) . '"' . checked( in_array( (int) $user->ID, array_map( 'intval', $ids ), true ), true, false ) . '> ' . esc_html( $user->display_name ) . '</label>';
 			}
 			echo '</fieldset>';
 		}
