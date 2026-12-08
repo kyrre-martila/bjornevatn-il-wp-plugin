@@ -36,7 +36,8 @@ final class FoundationTest extends TestCase {
         self::assertTrue(BIL_WP_Installer::install());
         self::assertSame(['club_name' => 'Synthetic club'], get_option('bil_settings'));
         self::assertFalse(post_type_exists('billett'));
-        self::assertFalse(post_type_exists('bil_team'));
+        self::assertTrue(BIL_WP_Plugin::modules()['teams']);
+        self::assertTrue(BIL_WP_Plugin::modules()['matches']);
     }
 
     public function test_actual_activation_callback_without_woocommerce(): void {

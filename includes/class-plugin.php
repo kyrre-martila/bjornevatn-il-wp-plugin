@@ -17,11 +17,14 @@ final class BIL_WP_Plugin {
 	public static function boot(): void {
 		// Only implemented modules may register hooks. No automatic discovery.
 		BIL_WP_Admin::register();
-		add_action( 'init', static function () {
-			if ( BIL_WP_Installer::ready() ) {
-				BIL_WP_Football::register();
+		add_action(
+			'init',
+			static function () {
+				if ( BIL_WP_Installer::ready() ) {
+					BIL_WP_Football::register();
+				}
 			}
-		} );
+		);
 	}
 
 	public static function modules(): array {

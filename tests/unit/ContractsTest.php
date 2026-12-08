@@ -18,7 +18,7 @@ final class ContractsTest extends TestCase {
 
     public function test_release_version_and_schema_are_separate_contracts(): void {
         $source = file_get_contents(dirname(__DIR__, 2) . '/bjornevatn-il-wp-plugin.php');
-        self::assertStringContainsString('Version: 0.2.0', $source);
-        self::assertStringContainsString("define( 'BIL_WP_VERSION', '0.2.0' )", $source);
+        self::assertSame(1, preg_match('/Version: (\d+\.\d+\.\d+)/', $source, $version));
+        self::assertStringContainsString("define( 'BIL_WP_VERSION', '{$version[1]}' )", $source);
     }
 }
