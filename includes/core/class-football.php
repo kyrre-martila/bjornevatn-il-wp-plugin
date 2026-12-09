@@ -9,6 +9,7 @@ final class BIL_WP_Football {
 
 	public static function register(): void {
 		self::register_matches();
+		add_action( 'add_meta_boxes', array( self::class, 'hide_raw_meta_box' ), 99 );
 		foreach ( array( 'phone', 'position', 'photo', 'public_contact' ) as $field ) {
 			register_meta(
 				'user',
@@ -113,6 +114,12 @@ final class BIL_WP_Football {
 		add_action( 'edit_user_profile', array( self::class, 'profile' ) );
 		add_action( 'personal_options_update', array( self::class, 'save_profile' ) );
 		add_action( 'edit_user_profile_update', array( self::class, 'save_profile' ) );
+	}
+
+	public static function hide_raw_meta_box(): void {
+		foreach ( array( 'bil_team', 'bil_match' ) as $type ) {
+			remove_meta_box( 'postcustom', $type, 'normal' );
+		}
 	}
 
 	private static function register_matches(): void {
