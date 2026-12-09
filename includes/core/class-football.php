@@ -287,12 +287,18 @@ final class BIL_WP_Football {
 			echo '<option value="' . esc_attr( $key ) . '"' . selected( $level, $key, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select></label></p><p><label>Spond-kode <input name="bil_spond" value="' . esc_attr( get_post_meta( $post->ID, '_bil_team_spond', true ) ) . '"></label></p>';
-		$users = get_users( array( 'orderby' => 'display_name', 'fields' => array( 'ID', 'display_name' ) ) );
+		$users   = get_users( array(
+			'orderby' => 'display_name',
+			'fields'  => array( 'ID', 'display_name' ),
+		) );
 		$options = array();
 		foreach ( $users as $user ) {
 			$options[ $user->ID ] = $user->display_name;
 		}
-		foreach ( array( 'coaches' => 'Trenere', 'managers' => 'Lagadministratorer' ) as $key => $label ) {
+		foreach ( array(
+			'coaches'  => 'Trenere',
+			'managers' => 'Lagadministratorer',
+		) as $key => $label ) {
 			self::relationship_picker( 'bil_' . $key, $label, $options, (array) get_post_meta( $post->ID, 'bil_team_' . $key, true ) );
 		}
 		echo '<h3>Treningstider</h3><div id="bil-training">';
@@ -387,14 +393,20 @@ final class BIL_WP_Football {
 	}
 
 	private static function teams(): array {
-		return get_posts( array( 'post_type' => 'bil_team', 'post_status' => array_values( get_post_stati() ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
+		return get_posts( array(
+			'post_type'   => 'bil_team',
+			'post_status' => array_values( get_post_stati() ),
+			'numberposts' => -1,
+			'orderby'     => 'title',
+			'order'       => 'ASC',
+		) );
 	}
 
 	public static function remove_deleted_user( int $id ): void {
 		foreach ( self::teams() as $team ) {
 			foreach ( array( 'coaches', 'managers' ) as $key ) {
 				$meta = 'bil_team_' . $key;
-				$ids = array_map( 'intval', (array) get_post_meta( $team->ID, $meta, true ) );
+				$ids  = array_map( 'intval', (array) get_post_meta( $team->ID, $meta, true ) );
 				if ( in_array( $id, $ids, true ) ) {
 					update_post_meta( $team->ID, $meta, array_values( array_diff( $ids, array( $id ) ) ) );
 				}
@@ -428,8 +440,11 @@ final class BIL_WP_Football {
 		</script>
 		<?php
 		echo '<tr><th>Offentlig kontaktinformasjon</th><td><label><input type="checkbox" name="bil_public_contact" value="1"' . checked( get_user_meta( $user->ID, 'bil_public_contact', true ), '1', false ) . '> Tillat offentlig visning av telefon og e-post</label></td></tr></table>';
-		$options = array();
-		$selected = array( 'coaches' => array(), 'managers' => array() );
+		$options  = array();
+		$selected = array(
+			'coaches'  => array(),
+			'managers' => array(),
+		);
 		foreach ( self::teams() as $team ) {
 			if ( ! current_user_can( 'edit_post', $team->ID ) || in_array( $team->post_status, array( 'trash', 'auto-draft' ), true ) ) {
 				continue;
@@ -472,8 +487,8 @@ final class BIL_WP_Football {
 					continue;
 				}
 				$meta = 'bil_team_' . $key;
-				$ids = array_map( 'intval', (array) get_post_meta( $team->ID, $meta, true ) );
-				$has = in_array( $id, $ids, true );
+				$ids  = array_map( 'intval', (array) get_post_meta( $team->ID, $meta, true ) );
+				$has  = in_array( $id, $ids, true );
 				$want = in_array( $team->ID, $wanted, true );
 				if ( $has !== $want ) {
 					update_post_meta( $team->ID, $meta, $want ? array_merge( $ids, array( $id ) ) : array_values( array_diff( $ids, array( $id ) ) ) );
