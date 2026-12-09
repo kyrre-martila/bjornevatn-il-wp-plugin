@@ -107,6 +107,7 @@ final class BIL_WP_Football {
 				}
 			}
 		);
+		add_action( 'deleted_user', array( self::class, 'remove_deleted_user' ) );
 		add_action( 'save_post_bil_team', array( self::class, 'save' ) );
 		add_action( 'show_user_profile', array( self::class, 'profile' ) );
 		add_action( 'edit_user_profile', array( self::class, 'profile' ) );
@@ -286,17 +287,13 @@ final class BIL_WP_Football {
 			echo '<option value="' . esc_attr( $key ) . '"' . selected( $level, $key, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select></label></p><p><label>Spond-kode <input name="bil_spond" value="' . esc_attr( get_post_meta( $post->ID, '_bil_team_spond', true ) ) . '"></label></p>';
-		$users = get_users( array( 'orderby' => 'display_name' ) );
-		foreach ( array(
-			'coaches'  => 'Trenere',
-			'managers' => 'Lagledere',
-		) as $key => $label ) {
-			$ids = (array) get_post_meta( $post->ID, 'bil_team_' . $key, true );
-			echo '<fieldset><legend><strong>' . esc_html( $label ) . '</strong></legend>';
-			foreach ( $users as $user ) {
-				echo '<label style="display:block"><input type="checkbox" name="bil_' . esc_attr( $key ) . '[]" value="' . esc_attr( $user->ID ) . '"' . checked( in_array( (int) $user->ID, array_map( 'intval', $ids ), true ), true, false ) . '> ' . esc_html( $user->display_name ) . '</label>';
-			}
-			echo '</fieldset>';
+		$users = get_users( array( 'orderby' => 'display_name', 'fields' => array( 'ID', 'display_name' ) ) );
+		$options = array();
+		foreach ( $users as $user ) {
+			$options[ $user->ID ] = $user->display_name;
+		}
+		foreach ( array( 'coaches' => 'Trenere', 'managers' => 'Lagadministratorer' ) as $key => $label ) {
+			self::relationship_picker( 'bil_' . $key, $label, $options, (array) get_post_meta( $post->ID, 'bil_team_' . $key, true ) );
 		}
 		echo '<h3>Treningstider</h3><div id="bil-training">';
 		$rows = (array) get_post_meta( $post->ID, 'bil_team_training', true );
@@ -343,6 +340,68 @@ final class BIL_WP_Football {
 		}
 	}
 
+	private static function relationship_picker( string $name, string $label, array $options, array $selected ): void {
+		echo '<fieldset class="bil-relationship-picker" style="margin:12px 0"><legend><strong>' . esc_html( $label ) . '</strong></legend>';
+		echo '<input type="hidden" name="' . esc_attr( $name ) . '_present" value="1"><div class="bil-selected">';
+		foreach ( $options as $id => $title ) {
+			if ( in_array( (int) $id, array_map( 'intval', $selected ), true ) ) {
+				echo '<label style="display:block"><input type="checkbox" checked name="' . esc_attr( $name ) . '[]" value="' . esc_attr( $id ) . '"> ' . esc_html( $title ) . '</label>';
+			}
+		}
+		echo '</div><input type="search" class="bil-search" placeholder="Søk og legg til …" aria-label="' . esc_attr( $label ) . '"><div class="bil-options" hidden style="max-height:180px;overflow:auto">';
+		foreach ( $options as $id => $title ) {
+			echo '<button type="button" class="button bil-add-option" data-id="' . esc_attr( $id ) . '" style="display:block;margin:3px 0">' . esc_html( $title ) . '</button>';
+		}
+		echo '</div></fieldset>';
+		?>
+		<script>
+		(function (root) {
+			const search = root.querySelector('.bil-search'), options = root.querySelector('.bil-options'), selected = root.querySelector('.bil-selected');
+			const name = <?php echo wp_json_encode( $name . '[]', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
+			function filter() {
+				const term = search.value.trim().toLocaleLowerCase();
+				options.hidden = !term;
+				for (const button of options.children) {
+					button.style.display = term && button.textContent.toLocaleLowerCase().includes(term) && !Array.from(selected.querySelectorAll('input')).some(input => input.value === button.dataset.id && input.checked) ? 'block' : 'none';
+				}
+			}
+			search.addEventListener('input', filter);
+			selected.addEventListener('change', filter);
+			options.addEventListener('click', function (event) {
+				const button = event.target.closest('.bil-add-option');
+				if (!button) return;
+				let input = Array.from(selected.querySelectorAll('input')).find(item => item.value === button.dataset.id);
+				if (!input) {
+					const label = document.createElement('label');
+					label.style.display = 'block';
+					input = document.createElement('input');
+					input.type = 'checkbox'; input.name = name; input.value = button.dataset.id;
+					label.append(input, document.createTextNode(' ' + button.textContent));
+					selected.append(label);
+				}
+				input.checked = true; search.value = ''; filter(); search.focus();
+			});
+		})(document.currentScript.previousElementSibling);
+		</script>
+		<?php
+	}
+
+	private static function teams(): array {
+		return get_posts( array( 'post_type' => 'bil_team', 'post_status' => array_values( get_post_stati() ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
+	}
+
+	public static function remove_deleted_user( int $id ): void {
+		foreach ( self::teams() as $team ) {
+			foreach ( array( 'coaches', 'managers' ) as $key ) {
+				$meta = 'bil_team_' . $key;
+				$ids = array_map( 'intval', (array) get_post_meta( $team->ID, $meta, true ) );
+				if ( in_array( $id, $ids, true ) ) {
+					update_post_meta( $team->ID, $meta, array_values( array_diff( $ids, array( $id ) ) ) );
+				}
+			}
+		}
+	}
+
 	public static function profile( WP_User $user ): void {
 		if ( ! current_user_can( 'edit_user', $user->ID ) ) {
 			return;
@@ -369,6 +428,24 @@ final class BIL_WP_Football {
 		</script>
 		<?php
 		echo '<tr><th>Offentlig kontaktinformasjon</th><td><label><input type="checkbox" name="bil_public_contact" value="1"' . checked( get_user_meta( $user->ID, 'bil_public_contact', true ), '1', false ) . '> Tillat offentlig visning av telefon og e-post</label></td></tr></table>';
+		$options = array();
+		$selected = array( 'coaches' => array(), 'managers' => array() );
+		foreach ( self::teams() as $team ) {
+			if ( ! current_user_can( 'edit_post', $team->ID ) || in_array( $team->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+				continue;
+			}
+			$options[ $team->ID ] = $team->post_title;
+			foreach ( array_keys( $selected ) as $key ) {
+				if ( in_array( $user->ID, array_map( 'intval', (array) get_post_meta( $team->ID, 'bil_team_' . $key, true ) ), true ) ) {
+					$selected[ $key ][] = $team->ID;
+				}
+			}
+		}
+		if ( $options ) {
+			echo '<h2>Lagtilknytninger</h2>';
+			self::relationship_picker( 'bil_profile_coaches', 'Trener for', $options, $selected['coaches'] );
+			self::relationship_picker( 'bil_profile_managers', 'Lagadministrator for', $options, $selected['managers'] );
+		}
 	}
 
 	public static function save_profile( int $id ): void {
@@ -380,5 +457,28 @@ final class BIL_WP_Football {
 			update_user_meta( $id, 'bil_' . $key, 'photo' === $key ? absint( $value ) : $value );
 		}
 		update_user_meta( $id, 'bil_public_contact', isset( $_POST['bil_public_contact'] ) ? '1' : '0' );
+		foreach ( array( 'coaches', 'managers' ) as $key ) {
+			$name = 'bil_profile_' . $key;
+			if ( ! isset( $_POST[ $name . '_present' ] ) ) {
+				continue;
+			}
+			$raw = wp_unslash( $_POST[ $name ] ?? array() );
+			if ( ! is_array( $raw ) ) {
+				continue;
+			}
+			$wanted = array_map( 'absint', $raw );
+			foreach ( self::teams() as $team ) {
+				if ( ! current_user_can( 'edit_post', $team->ID ) || in_array( $team->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+					continue;
+				}
+				$meta = 'bil_team_' . $key;
+				$ids = array_map( 'intval', (array) get_post_meta( $team->ID, $meta, true ) );
+				$has = in_array( $id, $ids, true );
+				$want = in_array( $team->ID, $wanted, true );
+				if ( $has !== $want ) {
+					update_post_meta( $team->ID, $meta, $want ? array_merge( $ids, array( $id ) ) : array_values( array_diff( $ids, array( $id ) ) ) );
+				}
+			}
+		}
 	}
 }

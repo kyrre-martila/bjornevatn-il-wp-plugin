@@ -346,6 +346,39 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_team_relationships_from_user_profile_and_cleanup(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        BIL_WP_Football::register();
+        $user = wp_insert_user(['user_login' => 'relationship_' . wp_generate_password(8, false), 'user_pass' => 'test', 'role' => 'subscriber']);
+        $other = wp_insert_user(['user_login' => 'relationship_other_' . wp_generate_password(8, false), 'user_pass' => 'test', 'role' => 'subscriber']);
+        $team = wp_insert_post(['post_type' => 'bil_team', 'post_title' => 'Relationship fixture', 'post_status' => 'draft']);
+        require_once ABSPATH . 'wp-admin/includes/user.php';
+        try {
+            update_post_meta($team, 'bil_team_coaches', [$other]);
+            $_POST = ['bil_profile_nonce' => wp_create_nonce('bil_profile_save'), 'bil_profile_coaches_present' => '1', 'bil_profile_coaches' => [$team], 'bil_profile_managers_present' => '1', 'bil_profile_managers' => [$team]];
+            BIL_WP_Football::save_profile($user);
+            self::assertSame([$other, $user], get_post_meta($team, 'bil_team_coaches', true));
+            self::assertSame([$user], get_post_meta($team, 'bil_team_managers', true));
+            unset($_POST['bil_profile_coaches']);
+            BIL_WP_Football::save_profile($user);
+            self::assertSame([$other], get_post_meta($team, 'bil_team_coaches', true));
+            wp_set_current_user($user);
+            $_POST['bil_profile_nonce'] = wp_create_nonce('bil_profile_save');
+            $_POST['bil_profile_coaches'] = [$team];
+            BIL_WP_Football::save_profile($user);
+            self::assertSame([$other], get_post_meta($team, 'bil_team_coaches', true));
+            wp_set_current_user($this->admin);
+            wp_delete_user($user);
+            self::assertSame([], get_post_meta($team, 'bil_team_managers', true));
+            self::assertSame([$other], get_post_meta($team, 'bil_team_coaches', true));
+        } finally {
+            wp_set_current_user($this->admin);
+            wp_delete_post($team, true);
+            if (get_userdata($user)) { wp_delete_user($user); }
+            wp_delete_user($other);
+        }
+    }
+
     private static function assertWPError($value, string $code): void {
         self::assertInstanceOf(WP_Error::class, $value);
         self::assertSame($code, $value->get_error_code());
