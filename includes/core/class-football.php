@@ -287,10 +287,12 @@ final class BIL_WP_Football {
 			echo '<option value="' . esc_attr( $key ) . '"' . selected( $level, $key, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select></label></p><p><label>Spond-kode <input name="bil_spond" value="' . esc_attr( get_post_meta( $post->ID, '_bil_team_spond', true ) ) . '"></label></p>';
-		$users   = get_users( array(
-			'orderby' => 'display_name',
-			'fields'  => array( 'ID', 'display_name' ),
-		) );
+		$users   = get_users(
+			array(
+				'orderby' => 'display_name',
+				'fields'  => array( 'ID', 'display_name' ),
+			)
+		);
 		$options = array();
 		foreach ( $users as $user ) {
 			$options[ $user->ID ] = $user->display_name;
@@ -393,13 +395,15 @@ final class BIL_WP_Football {
 	}
 
 	private static function teams(): array {
-		return get_posts( array(
-			'post_type'   => 'bil_team',
-			'post_status' => array_values( get_post_stati() ),
-			'numberposts' => -1,
-			'orderby'     => 'title',
-			'order'       => 'ASC',
-		) );
+		return get_posts(
+			array(
+				'post_type'   => 'bil_team',
+				'post_status' => array_values( get_post_stati() ),
+				'numberposts' => -1,
+				'orderby'     => 'title',
+				'order'       => 'ASC',
+			)
+		);
 	}
 
 	public static function remove_deleted_user( int $id ): void {
