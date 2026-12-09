@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Prove reproducibility and verify the actual ZIP allowlist/content."""
 from pathlib import Path
+import re
 from zipfile import ZipFile
 import subprocess
 
 root = Path(__file__).resolve().parent.parent
-archive = root / 'dist/bjornevatn-il-wp-plugin-0.3.0.zip'
+version = re.search(r'^ \* Version: ([0-9]+\.[0-9]+\.[0-9]+)$', (root / 'bjornevatn-il-wp-plugin.php').read_text(), re.M).group(1)
+archive = root / f'dist/bjornevatn-il-wp-plugin-{version}.zip'
 first = archive.read_bytes()
 subprocess.run(['python3', str(root / 'tools/build.py')], check=True)
 assert first == archive.read_bytes(), 'Build is not byte reproducible'
