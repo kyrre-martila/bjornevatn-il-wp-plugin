@@ -188,36 +188,7 @@ final class BIL_WP_Positions {
 	}
 
 	public static function sort_assets( string $hook ): void {
-		if ( 'bjornevatn-il_page_bil-position-order' !== $hook && 'bjørnevatn-il_page_bil-position-order' !== $hook && ! str_ends_with( $hook, '_page_bil-position-order' ) ) {
-			return;
-		}
-		wp_enqueue_script( 'jquery-ui-sortable' );
-		$config = wp_json_encode( array( 'nonce' => wp_create_nonce( 'bil_sort_positions' ), 'url' => admin_url( 'admin-ajax.php' ) ) );
-		wp_add_inline_script( 'jquery-ui-sortable', 'jQuery(function($){const config=' . $config . ';' . <<<'JS'
-const lists = $('.bil-sort-list'), status = $('#bil-sort-status');
-let busy = false;
-function save(list, previous) {
-	if (busy) return;
-	busy = true;
-	lists.sortable('disable').find('button').prop('disabled', true);
-	status.text('Lagrer …');
-	$.post(config.url, {action:'bil_sort_positions', nonce:config.nonce, parent:list.data('parent'), ids:list.children().map(function(){return $(this).data('id');}).get()})
-	.done(function(result){if(result.success){status.text('Rekkefølgen er lagret.');}else{restore();}})
-	.fail(restore).always(function(){busy=false;lists.sortable('enable').find('button').prop('disabled',false);});
-	function restore(){list.append(previous);status.text('Kunne ikke lagre. Last siden på nytt før du prøver igjen.');}
-}
-lists.sortable({handle:'.bil-sort-handle',axis:'y',start:function(){ $(this).data('previous',$(this).children().not('.ui-sortable-placeholder').get()); },update:function(){save($(this),$(this).data('previous'));}});
-lists.on('click','.bil-up,.bil-down',function(){
-	if(busy)return;
-	const item=$(this).closest('li'), list=item.parent(), previous=list.children().get();
-	const sibling=$(this).hasClass('bil-up')?item.prev():item.next();
-	if(!sibling.length)return;
-	if($(this).hasClass('bil-up'))item.insertBefore(sibling);else item.insertAfter(sibling);
-	save(list,previous);
-});
-});
-JS
-		);
+		BIL_WP_Ordering::enqueue( $hook, 'bil-position-order', 'bil_sort_positions' );
 	}
 
 	public static function save_order(): void {
