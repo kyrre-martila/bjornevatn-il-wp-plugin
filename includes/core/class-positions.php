@@ -142,7 +142,7 @@ final class BIL_WP_Positions {
 		}
 		$wanted = array();
 		foreach ( $raw as $value ) {
-			if ( ! is_string( $value ) || ! ctype_digit( $value ) || ! get_userdata( (int) $value ) || ! current_user_can( 'edit_user', (int) $value ) ) {
+			if ( ! is_string( $value ) || ! ctype_digit( $value ) || (int) $value < 1 || ! get_userdata( (int) $value ) || ! current_user_can( 'edit_user', (int) $value ) ) {
 				return;
 			}
 			$wanted[] = (int) $value;
@@ -214,8 +214,11 @@ final class BIL_WP_Positions {
 		}
 		foreach ( $ids as $index => $id ) {
 			$order = $index + 1;
-			if ( (string) $order !== (string) get_term_meta( $id, 'bil_position_order', true ) && ! update_term_meta( $id, 'bil_position_order', $order ) ) {
-				wp_send_json_error( null, 500 );
+			if ( (string) $order !== (string) get_term_meta( $id, 'bil_position_order', true ) ) {
+				$result = update_term_meta( $id, 'bil_position_order', $order );
+				if ( is_wp_error( $result ) || false === $result ) {
+					wp_send_json_error( null, 500 );
+				}
 			}
 		}
 		wp_send_json_success();
@@ -238,7 +241,7 @@ final class BIL_WP_Positions {
 		wp_nonce_field( 'bil_positions_save_' . $user->ID, 'bil_positions_nonce' );
 		echo '<h2>Klubbverv</h2><fieldset>';
 		foreach ( $terms as $term ) {
-			echo '<label style="display:block"><input type="checkbox" name="bil_positions[]" value="' . esc_attr( $term->term_id ) . '"' . checked( in_array( $term->term_id, $ids, true ), true, false ) . '> ' . esc_html( $term->name ) . '</label>';
+			echo '<label style="display:block"><input type="checkbox" name="bil_positions[]" value="' . esc_attr( $term->term_id ) . '"' . checked( in_array( (int) $term->term_id, array_map( 'intval', $ids ), true ), true, false ) . '> ' . esc_html( $term->name ) . '</label>';
 		}
 		echo '</fieldset>';
 	}
@@ -253,7 +256,7 @@ final class BIL_WP_Positions {
 		}
 		$ids = array();
 		foreach ( $raw as $value ) {
-			if ( ! is_string( $value ) || ! ctype_digit( $value ) || ! term_exists( (int) $value, self::TAXONOMY ) ) {
+			if ( ! is_string( $value ) || ! ctype_digit( $value ) || (int) $value < 1 || ! term_exists( (int) $value, self::TAXONOMY ) ) {
 				return;
 			}
 			$ids[] = (int) $value;
