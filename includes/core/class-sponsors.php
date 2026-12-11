@@ -5,6 +5,18 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 final class BIL_WP_Sponsors {
+	public static function install_defaults(): void {
+		self::register();
+		foreach ( array( 'generalsponsor' => 'Generalsponsor', 'hovedsponsor' => 'Hovedsponsor', 'sponsor' => 'Sponsor' ) as $slug => $name ) {
+			if ( ! term_exists( $slug, 'bil_sponsor_level' ) ) {
+				$result = wp_insert_term( $name, 'bil_sponsor_level', array( 'slug' => $slug ) );
+				if ( is_wp_error( $result ) ) {
+					throw new RuntimeException( 'sponsor_level_install_failed' );
+				}
+			}
+		}
+	}
+
 	public static function register(): void {
 		register_post_type(
 			'bil_sponsor',
