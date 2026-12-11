@@ -67,6 +67,8 @@ final class BIL_WP_Positions {
 			)
 		);
 		add_action( 'admin_menu', array( self::class, 'menu' ), 20 );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'sort_assets' ) );
+		add_action( 'wp_ajax_bil_sort_positions', array( self::class, 'save_order' ) );
 		add_action( 'show_user_profile', array( self::class, 'profile' ) );
 		add_action( 'edit_user_profile', array( self::class, 'profile' ) );
 		add_action( 'personal_options_update', array( self::class, 'save_profile' ) );
@@ -113,10 +115,6 @@ final class BIL_WP_Positions {
 		}
 		?>
 		<tr class="form-field">
-			<th scope="row"><label for="bil-position-order">Rekkefølge</label></th>
-			<td><input type="number" min="0" max="10000" id="bil-position-order" name="bil_position_order" value="<?php echo esc_attr( (int) get_term_meta( $term->term_id, 'bil_position_order', true ) ); ?>"></td>
-		</tr>
-		<tr class="form-field">
 			<th scope="row">Personer</th>
 			<td>
 				<?php wp_nonce_field( 'bil_position_edit_' . $term->term_id, 'bil_position_edit_nonce' ); ?>
@@ -139,8 +137,7 @@ final class BIL_WP_Positions {
 			return;
 		}
 		$raw   = wp_unslash( $_POST['bil_position_users'] ?? array() );
-		$order = wp_unslash( $_POST['bil_position_order'] ?? '' );
-		if ( ! is_array( $raw ) || ! is_string( $order ) || ! ctype_digit( $order ) || (int) $order > 10000 ) {
+		if ( ! is_array( $raw ) ) {
 			return;
 		}
 		$wanted = array();
@@ -163,11 +160,99 @@ final class BIL_WP_Positions {
 				wp_remove_object_terms( $user_id, $id, self::TAXONOMY );
 			}
 		}
-		update_term_meta( $id, 'bil_position_order', (int) $order );
+	}
+
+	public static function sort_page(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( 'Du har ikke tilgang.' );
+		}
+		$terms = get_terms( array( 'taxonomy' => self::TAXONOMY, 'hide_empty' => false ) );
+		if ( is_wp_error( $terms ) ) {
+			wp_die( 'Kunne ikke hente verv.' );
+		}
+		$groups = array();
+		foreach ( $terms as $term ) {
+			$groups[ $term->parent ][] = $term;
+		}
+		echo '<div class="wrap"><h1>Rekkefølge på verv</h1><p>Dra i håndtaket eller bruk pilene. Endringer lagres automatisk.</p><p id="bil-sort-status" role="status" aria-live="polite"></p>';
+		foreach ( $groups as $parent => $items ) {
+			usort( $items, static fn( $a, $b ) => ( (int) get_term_meta( $a->term_id, 'bil_position_order', true ) <=> (int) get_term_meta( $b->term_id, 'bil_position_order', true ) ) ?: ( $a->term_id <=> $b->term_id ) );
+			$group = $parent ? get_term( $parent, self::TAXONOMY ) : null;
+			echo '<h2>' . esc_html( $group instanceof WP_Term ? $group->name : 'Grupper' ) . '</h2><ul class="bil-sort-list" data-parent="' . esc_attr( $parent ) . '" style="max-width:650px">';
+			foreach ( $items as $term ) {
+				echo '<li data-id="' . esc_attr( $term->term_id ) . '" style="background:white;border:1px solid #ccd0d4;padding:10px;display:flex;align-items:center;gap:8px"><span class="dashicons dashicons-menu bil-sort-handle" style="cursor:move" aria-hidden="true"></span><span style="flex:1">' . esc_html( $term->name ) . '</span><button type="button" class="button bil-up" aria-label="Flytt opp">↑</button><button type="button" class="button bil-down" aria-label="Flytt ned">↓</button></li>';
+			}
+			echo '</ul>';
+		}
+		echo '</div>';
+	}
+
+	public static function sort_assets( string $hook ): void {
+		if ( 'bjornevatn-il_page_bil-position-order' !== $hook && 'bjørnevatn-il_page_bil-position-order' !== $hook && ! str_ends_with( $hook, '_page_bil-position-order' ) ) {
+			return;
+		}
+		wp_enqueue_script( 'jquery-ui-sortable' );
+		$config = wp_json_encode( array( 'nonce' => wp_create_nonce( 'bil_sort_positions' ), 'url' => admin_url( 'admin-ajax.php' ) ) );
+		wp_add_inline_script( 'jquery-ui-sortable', 'jQuery(function($){const config=' . $config . ';' . <<<'JS'
+const lists = $('.bil-sort-list'), status = $('#bil-sort-status');
+let busy = false;
+function save(list, previous) {
+	if (busy) return;
+	busy = true;
+	lists.sortable('disable').find('button').prop('disabled', true);
+	status.text('Lagrer …');
+	$.post(config.url, {action:'bil_sort_positions', nonce:config.nonce, parent:list.data('parent'), ids:list.children().map(function(){return $(this).data('id');}).get()})
+	.done(function(result){if(result.success){status.text('Rekkefølgen er lagret.');}else{restore();}})
+	.fail(restore).always(function(){busy=false;lists.sortable('enable').find('button').prop('disabled',false);});
+	function restore(){list.append(previous);status.text('Kunne ikke lagre. Last siden på nytt før du prøver igjen.');}
+}
+lists.sortable({handle:'.bil-sort-handle',axis:'y',start:function(){ $(this).data('previous',$(this).children().not('.ui-sortable-placeholder').get()); },update:function(){save($(this),$(this).data('previous'));}});
+lists.on('click','.bil-up,.bil-down',function(){
+	if(busy)return;
+	const item=$(this).closest('li'), list=item.parent(), previous=list.children().get();
+	const sibling=$(this).hasClass('bil-up')?item.prev():item.next();
+	if(!sibling.length)return;
+	if($(this).hasClass('bil-up'))item.insertBefore(sibling);else item.insertAfter(sibling);
+	save(list,previous);
+});
+});
+JS
+		);
+	}
+
+	public static function save_order(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( null, 403 );
+		}
+		check_ajax_referer( 'bil_sort_positions', 'nonce' );
+		$parent = wp_unslash( $_POST['parent'] ?? '' );
+		$raw    = wp_unslash( $_POST['ids'] ?? array() );
+		if ( ! is_string( $parent ) || ! ctype_digit( $parent ) || ! is_array( $raw ) || ! $raw ) {
+			wp_send_json_error( null, 400 );
+		}
+		$ids = array();
+		foreach ( $raw as $value ) {
+			if ( ! is_string( $value ) || ! ctype_digit( $value ) || (int) $value < 1 ) {
+				wp_send_json_error( null, 400 );
+			}
+			$ids[] = (int) $value;
+		}
+		$current = get_terms( array( 'taxonomy' => self::TAXONOMY, 'parent' => (int) $parent, 'hide_empty' => false, 'fields' => 'ids' ) );
+		if ( is_wp_error( $current ) || count( $ids ) !== count( $current ) || count( array_unique( $ids ) ) !== count( $ids ) || array_diff( $ids, $current ) ) {
+			wp_send_json_error( null, 409 );
+		}
+		foreach ( $ids as $index => $id ) {
+			$order = $index + 1;
+			if ( (string) $order !== (string) get_term_meta( $id, 'bil_position_order', true ) && ! update_term_meta( $id, 'bil_position_order', $order ) ) {
+				wp_send_json_error( null, 500 );
+			}
+		}
+		wp_send_json_success();
 	}
 
 	public static function menu(): void {
 		add_submenu_page( 'bil', 'Verv', 'Verv', 'manage_options', 'edit-tags.php?taxonomy=' . self::TAXONOMY );
+		add_submenu_page( 'bil', 'Rekkefølge på verv', 'Rekkefølge på verv', 'manage_options', 'bil-position-order', array( self::class, 'sort_page' ) );
 	}
 
 	public static function profile( WP_User $user ): void {
