@@ -425,9 +425,8 @@ final class BIL_WP_Football {
 		wp_nonce_field( 'bil_profile_save', 'bil_profile_nonce' );
 		echo '<h2>Klubbopplysninger</h2><table class="form-table">';
 		foreach ( array(
-			'phone'    => 'Telefon',
-
-			'photo'    => 'Profilbilde (medie-ID)',
+			'phone' => 'Telefon',
+			'photo' => 'Profilbilde (medie-ID)',
 		) as $key => $label ) {
 			echo '<tr><th><label for="bil_' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td><input class="regular-text" id="bil_' . esc_attr( $key ) . '" name="bil_' . esc_attr( $key ) . '" value="' . esc_attr( get_user_meta( $user->ID, 'bil_' . $key, true ) ) . '"></td></tr>';
 		}

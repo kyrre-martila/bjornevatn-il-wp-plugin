@@ -7,7 +7,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class BIL_WP_Sponsors {
 	public static function install_defaults(): void {
 		self::register();
-		foreach ( array( 'generalsponsor' => 'Generalsponsor', 'hovedsponsor' => 'Hovedsponsor', 'sponsor' => 'Sponsor' ) as $slug => $name ) {
+		foreach ( array(
+			'generalsponsor' => 'Generalsponsor',
+			'hovedsponsor'   => 'Hovedsponsor',
+			'sponsor'        => 'Sponsor',
+		) as $slug => $name ) {
 			if ( ! term_exists( $slug, 'bil_sponsor_level' ) ) {
 				$result = wp_insert_term( $name, 'bil_sponsor_level', array( 'slug' => $slug ) );
 				if ( is_wp_error( $result ) ) {
@@ -38,12 +42,12 @@ final class BIL_WP_Sponsors {
 			'bil_sponsor_level',
 			'bil_sponsor',
 			array(
-				'label'             => 'Sponsornivå',
-				'public'            => true,
+				'label'              => 'Sponsornivå',
+				'public'             => true,
 				'publicly_queryable' => false,
-				'show_in_rest'      => true,
-				'hierarchical'      => true,
-				'rewrite'           => false,
+				'show_in_rest'       => true,
+				'hierarchical'       => true,
+				'rewrite'            => false,
 			)
 		);
 		register_post_meta(
@@ -69,7 +73,18 @@ final class BIL_WP_Sponsors {
 	}
 
 	private static function sponsors(): array {
-		return get_posts( array( 'post_type' => 'bil_sponsor', 'post_status' => array( 'publish', 'draft', 'pending', 'private', 'future' ), 'numberposts' => -1, 'orderby' => array( 'menu_order' => 'ASC', 'ID' => 'ASC' ), 'suppress_filters' => false ) );
+		return get_posts(
+			array(
+				'post_type'        => 'bil_sponsor',
+				'post_status'      => array( 'publish', 'draft', 'pending', 'private', 'future' ),
+				'numberposts'      => -1,
+				'orderby'          => array(
+					'menu_order' => 'ASC',
+					'ID'         => 'ASC',
+				),
+				'suppress_filters' => false,
+			)
+		);
 	}
 
 	public static function sort_page(): void {
@@ -116,7 +131,10 @@ final class BIL_WP_Sponsors {
 			wp_send_json_error( null, 409 );
 		}
 		foreach ( $ids as $index => $id ) {
-			if ( (int) get_post_field( 'menu_order', $id ) !== $index && is_wp_error( wp_update_post( array( 'ID' => $id, 'menu_order' => $index ), true ) ) ) {
+			if ( (int) get_post_field( 'menu_order', $id ) !== $index && is_wp_error( wp_update_post( array(
+				'ID'         => $id,
+				'menu_order' => $index,
+			), true ) ) ) {
 				wp_send_json_error( null, 500 );
 			}
 		}

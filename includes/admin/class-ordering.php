@@ -11,7 +11,9 @@ final class BIL_WP_Ordering {
 		}
 		wp_enqueue_script( 'jquery-ui-sortable' );
 		$config = wp_json_encode( array( 'nonce' => wp_create_nonce( $action ), 'action' => $action, 'url' => admin_url( 'admin-ajax.php' ) ) );
-		wp_add_inline_script( 'jquery-ui-sortable', 'jQuery(function($){const config=' . $config . ';' . <<<'JS'
+		wp_add_inline_script(
+			'jquery-ui-sortable',
+			'jQuery(function($){const config=' . $config . ';' . <<<'JS'
 const lists = $('.bil-sort-list'), status = $('#bil-sort-status');
 let busy = false, failed = false;
 function save(list, previous) {
