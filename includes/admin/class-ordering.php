@@ -10,7 +10,13 @@ final class BIL_WP_Ordering {
 			return;
 		}
 		wp_enqueue_script( 'jquery-ui-sortable' );
-		$config = wp_json_encode( array( 'nonce' => wp_create_nonce( $action ), 'action' => $action, 'url' => admin_url( 'admin-ajax.php' ) ) );
+		$config = wp_json_encode(
+			array(
+				'nonce'  => wp_create_nonce( $action ),
+				'action' => $action,
+				'url'    => admin_url( 'admin-ajax.php' ),
+			)
+		);
 		wp_add_inline_script(
 			'jquery-ui-sortable',
 			'jQuery(function($){const config=' . $config . ';' . <<<'JS'

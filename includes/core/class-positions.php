@@ -13,13 +13,13 @@ final class BIL_WP_Positions {
 			'board' => array(
 				'Styret',
 				array(
-					'chairperson'                  => 'Styreleder',
-					'secretary'                    => 'Sekretær',
-					'sporting-leader-senior'       => 'Sportslig leder senior',
+					'chairperson'                 => 'Styreleder',
+					'secretary'                   => 'Sekretær',
+					'sporting-leader-senior'      => 'Sportslig leder senior',
 					'administrative-leader-senior' => 'Administrativ leder senior',
-					'sporting-leader-youth'        => 'Sportslig leder aldersbestemt',
-					'administrative-leader-youth'  => 'Administrativ leder aldersbestemt',
-					'facilities-manager'           => 'Anleggsansvarlig',
+					'sporting-leader-youth'       => 'Sportslig leder aldersbestemt',
+					'administrative-leader-youth' => 'Administrativ leder aldersbestemt',
+					'facilities-manager'          => 'Anleggsansvarlig',
 				),
 			),
 			'other' => array( 'Andre verv', array() ),
@@ -44,10 +44,14 @@ final class BIL_WP_Positions {
 	private static function ensure_term( string $slug, string $name, int $parent_id ): int {
 		$result = term_exists( $slug, self::TAXONOMY, $parent_id );
 		if ( ! $result ) {
-			$result = wp_insert_term( $name, self::TAXONOMY, array(
-				'slug'   => $slug,
-				'parent' => $parent_id,
-			) );
+			$result = wp_insert_term(
+				$name,
+				self::TAXONOMY,
+				array(
+					'slug'   => $slug,
+					'parent' => $parent_id,
+				)
+			);
 		}
 		if ( is_wp_error( $result ) || empty( $result['term_id'] ) ) {
 			throw new RuntimeException( 'position_install_failed' );
@@ -60,7 +64,7 @@ final class BIL_WP_Positions {
 			self::TAXONOMY,
 			'user',
 			array(
-					'label'                       => 'Verv',
+				'label'                 => 'Verv',
 				'hierarchical'          => true,
 				'public'                => false,
 				'show_ui'               => true,
@@ -68,7 +72,7 @@ final class BIL_WP_Positions {
 				'show_in_nav_menus'     => false,
 				'rewrite'               => false,
 				'query_var'             => false,
-					'update_count_callback'       => '_update_generic_term_count',
+				'update_count_callback' => '_update_generic_term_count',
 				'capabilities'          => array_fill_keys( array( 'manage_terms', 'edit_terms', 'delete_terms', 'assign_terms' ), 'manage_options' ),
 			)
 		);
@@ -126,7 +130,13 @@ final class BIL_WP_Positions {
 				<?php wp_nonce_field( 'bil_position_edit_' . $term->term_id, 'bil_position_edit_nonce' ); ?>
 				<fieldset>
 				<?php
-				foreach ( get_users( array( 'orderby' => 'display_name', 'fields' => array( 'ID', 'display_name' ) ) ) as $user ) {
+				$users = get_users(
+					array(
+						'orderby' => 'display_name',
+						'fields'  => array( 'ID', 'display_name' ),
+					)
+				);
+				foreach ( $users as $user ) {
 					if ( current_user_can( 'edit_user', $user->ID ) ) {
 						echo '<label style="display:block"><input type="checkbox" name="bil_position_users[]" value="' . esc_attr( $user->ID ) . '"' . checked( in_array( (int) $user->ID, array_map( 'intval', $ids ), true ), true, false ) . '> ' . esc_html( $user->display_name ) . '</label>';
 					}
@@ -172,10 +182,12 @@ final class BIL_WP_Positions {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( 'Du har ikke tilgang.' );
 		}
-		$terms = get_terms( array(
-			'taxonomy'   => self::TAXONOMY,
-			'hide_empty' => false,
-		) );
+		$terms = get_terms(
+			array(
+				'taxonomy'   => self::TAXONOMY,
+				'hide_empty' => false,
+			)
+		);
 		if ( is_wp_error( $terms ) ) {
 			wp_die( 'Kunne ikke hente verv.' );
 		}
@@ -185,10 +197,13 @@ final class BIL_WP_Positions {
 		}
 		echo '<div class="wrap"><h1>Rekkefølge på verv</h1><p>Dra i håndtaket eller bruk pilene. Endringer lagres automatisk.</p><p id="bil-sort-status" role="status" aria-live="polite"></p>';
 		foreach ( $groups as $parent => $items ) {
-			usort( $items, static function ( $a, $b ) {
-				$order = (int) get_term_meta( $a->term_id, 'bil_position_order', true ) <=> (int) get_term_meta( $b->term_id, 'bil_position_order', true );
-				return 0 !== $order ? $order : ( $a->term_id <=> $b->term_id );
-			} );
+			usort(
+				$items,
+				static function ( $a, $b ) {
+					$order = (int) get_term_meta( $a->term_id, 'bil_position_order', true ) <=> (int) get_term_meta( $b->term_id, 'bil_position_order', true );
+					return 0 !== $order ? $order : ( $a->term_id <=> $b->term_id );
+				}
+			);
 			$group = $parent ? get_term( $parent, self::TAXONOMY ) : null;
 			echo '<h2>' . esc_html( $group instanceof WP_Term ? $group->name : 'Grupper' ) . '</h2><ul class="bil-sort-list" data-parent="' . esc_attr( $parent ) . '" style="max-width:650px">';
 			foreach ( $items as $term ) {
@@ -220,7 +235,14 @@ final class BIL_WP_Positions {
 			}
 			$ids[] = (int) $value;
 		}
-		$current = get_terms( array( 'taxonomy' => self::TAXONOMY, 'parent' => (int) $parent, 'hide_empty' => false, 'fields' => 'ids' ) );
+		$current = get_terms(
+			array(
+				'taxonomy'   => self::TAXONOMY,
+				'parent'     => (int) $parent,
+				'hide_empty' => false,
+				'fields'     => 'ids',
+			)
+		);
 		if ( is_wp_error( $current ) || count( $ids ) !== count( $current ) || count( array_unique( $ids ) ) !== count( $ids ) || array_diff( $ids, $current ) ) {
 			wp_send_json_error( null, 409 );
 		}
@@ -245,10 +267,12 @@ final class BIL_WP_Positions {
 		if ( ! current_user_can( 'manage_options' ) || ! current_user_can( 'edit_user', $user->ID ) ) {
 			return;
 		}
-		$terms = get_terms( array(
-			'taxonomy'   => self::TAXONOMY,
-			'hide_empty' => false,
-		) );
+		$terms = get_terms(
+			array(
+				'taxonomy'   => self::TAXONOMY,
+				'hide_empty' => false,
+			)
+		);
 		$ids   = wp_get_object_terms( $user->ID, self::TAXONOMY, array( 'fields' => 'ids' ) );
 		if ( is_wp_error( $terms ) || is_wp_error( $ids ) ) {
 			return;

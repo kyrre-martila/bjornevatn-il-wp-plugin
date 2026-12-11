@@ -131,10 +131,17 @@ final class BIL_WP_Sponsors {
 			wp_send_json_error( null, 409 );
 		}
 		foreach ( $ids as $index => $id ) {
-			if ( (int) get_post_field( 'menu_order', $id ) !== $index && is_wp_error( wp_update_post( array(
-				'ID'         => $id,
-				'menu_order' => $index,
-			), true ) ) ) {
+			if ( (int) get_post_field( 'menu_order', $id ) === $index ) {
+				continue;
+			}
+			$result = wp_update_post(
+				array(
+					'ID'         => $id,
+					'menu_order' => $index,
+				),
+				true
+			);
+			if ( is_wp_error( $result ) ) {
 				wp_send_json_error( null, 500 );
 			}
 		}
