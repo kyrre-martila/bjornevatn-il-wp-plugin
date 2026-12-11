@@ -7,6 +7,48 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class BIL_WP_Positions {
 	public const TAXONOMY = 'bil_position';
 
+	public static function install_defaults(): void {
+		self::register();
+		$groups = array(
+			'board' => array( 'Styret', array(
+				'chairperson'                 => 'Styreleder',
+				'secretary'                   => 'Sekretær',
+				'sporting-leader-senior'       => 'Sportslig leder senior',
+				'administrative-leader-senior' => 'Administrativ leder senior',
+				'sporting-leader-youth'        => 'Sportslig leder aldersbestemt',
+				'administrative-leader-youth'  => 'Administrativ leder aldersbestemt',
+				'facilities-manager'          => 'Anleggsansvarlig',
+			) ),
+			'other' => array( 'Andre verv', array() ),
+		);
+		foreach ( $groups as $slug => $group ) {
+			$parent = self::ensure_term( $slug, $group[0], 0 );
+			$order  = 0;
+			foreach ( $group[1] as $child_slug => $name ) {
+				$id = self::ensure_term( $child_slug, $name, $parent );
+				if ( ! metadata_exists( 'term', $id, 'bil_position_order' ) ) {
+					$result = add_term_meta( $id, 'bil_position_order', ++$order, true );
+					if ( ! $result || is_wp_error( $result ) ) {
+						throw new RuntimeException( 'position_order_install_failed' );
+					}
+				} else {
+					++$order;
+				}
+			}
+		}
+	}
+
+	private static function ensure_term( string $slug, string $name, int $parent ): int {
+		$result = term_exists( $slug, self::TAXONOMY, $parent );
+		if ( ! $result ) {
+			$result = wp_insert_term( $name, self::TAXONOMY, array( 'slug' => $slug, 'parent' => $parent ) );
+		}
+		if ( is_wp_error( $result ) || empty( $result['term_id'] ) ) {
+			throw new RuntimeException( 'position_install_failed' );
+		}
+		return (int) $result['term_id'];
+	}
+
 	public static function register(): void {
 		register_taxonomy(
 			self::TAXONOMY,
