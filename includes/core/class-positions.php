@@ -72,6 +72,98 @@ final class BIL_WP_Positions {
 		add_action( 'personal_options_update', array( self::class, 'save_profile' ) );
 		add_action( 'edit_user_profile_update', array( self::class, 'save_profile' ) );
 		add_action( 'delete_user', array( self::class, 'remove_user' ) );
+		add_filter( 'manage_edit-bil_position_columns', array( self::class, 'columns' ) );
+		add_filter( 'manage_bil_position_custom_column', array( self::class, 'column' ), 10, 3 );
+		add_action( 'bil_position_edit_form_fields', array( self::class, 'edit_fields' ) );
+		add_action( 'edited_bil_position', array( self::class, 'save_term' ) );
+	}
+
+	public static function columns( array $columns ): array {
+		unset( $columns['posts'] );
+		$columns['bil_holders'] = 'Personer';
+		$columns['bil_order']   = 'Rekkefølge';
+		return $columns;
+	}
+
+	public static function column( string $output, string $column, int $id ): string {
+		if ( 'bil_order' === $column ) {
+			return esc_html( (string) get_term_meta( $id, 'bil_position_order', true ) );
+		}
+		if ( 'bil_holders' !== $column ) {
+			return $output;
+		}
+		$ids = get_objects_in_term( $id, self::TAXONOMY );
+		if ( is_wp_error( $ids ) ) {
+			return '';
+		}
+		$names = array();
+		foreach ( $ids as $user_id ) {
+			$user = get_userdata( (int) $user_id );
+			if ( $user && current_user_can( 'edit_user', $user->ID ) ) {
+				$names[] = esc_html( $user->display_name );
+			}
+		}
+		return implode( ', ', $names );
+	}
+
+	public static function edit_fields( WP_Term $term ): void {
+		$ids = get_objects_in_term( $term->term_id, self::TAXONOMY );
+		if ( is_wp_error( $ids ) || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		?>
+		<tr class="form-field">
+			<th scope="row"><label for="bil-position-order">Rekkefølge</label></th>
+			<td><input type="number" min="0" max="10000" id="bil-position-order" name="bil_position_order" value="<?php echo esc_attr( (int) get_term_meta( $term->term_id, 'bil_position_order', true ) ); ?>"></td>
+		</tr>
+		<tr class="form-field">
+			<th scope="row">Personer</th>
+			<td>
+				<?php wp_nonce_field( 'bil_position_edit_' . $term->term_id, 'bil_position_edit_nonce' ); ?>
+				<fieldset>
+				<?php
+				foreach ( get_users( array( 'orderby' => 'display_name', 'fields' => array( 'ID', 'display_name' ) ) ) as $user ) {
+					if ( current_user_can( 'edit_user', $user->ID ) ) {
+						echo '<label style="display:block"><input type="checkbox" name="bil_position_users[]" value="' . esc_attr( $user->ID ) . '"' . checked( in_array( (int) $user->ID, array_map( 'intval', $ids ), true ), true, false ) . '> ' . esc_html( $user->display_name ) . '</label>';
+					}
+				}
+				?>
+				</fieldset>
+			</td>
+		</tr>
+		<?php
+	}
+
+	public static function save_term( int $id ): void {
+		if ( ! current_user_can( 'manage_options' ) || ! isset( $_POST['bil_position_edit_nonce'] ) || ! is_string( $_POST['bil_position_edit_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['bil_position_edit_nonce'] ) ), 'bil_position_edit_' . $id ) ) {
+			return;
+		}
+		$raw   = wp_unslash( $_POST['bil_position_users'] ?? array() );
+		$order = wp_unslash( $_POST['bil_position_order'] ?? '' );
+		if ( ! is_array( $raw ) || ! is_string( $order ) || ! ctype_digit( $order ) || (int) $order > 10000 ) {
+			return;
+		}
+		$wanted = array();
+		foreach ( $raw as $value ) {
+			if ( ! is_string( $value ) || ! ctype_digit( $value ) || ! get_userdata( (int) $value ) || ! current_user_can( 'edit_user', (int) $value ) ) {
+				return;
+			}
+			$wanted[] = (int) $value;
+		}
+		$current = get_objects_in_term( $id, self::TAXONOMY );
+		if ( is_wp_error( $current ) ) {
+			return;
+		}
+		$current = array_map( 'intval', $current );
+		foreach ( array_diff( $wanted, $current ) as $user_id ) {
+			wp_add_object_terms( $user_id, $id, self::TAXONOMY );
+		}
+		foreach ( array_diff( $current, $wanted ) as $user_id ) {
+			if ( current_user_can( 'edit_user', $user_id ) ) {
+				wp_remove_object_terms( $user_id, $id, self::TAXONOMY );
+			}
+		}
+		update_term_meta( $id, 'bil_position_order', (int) $order );
 	}
 
 	public static function menu(): void {
