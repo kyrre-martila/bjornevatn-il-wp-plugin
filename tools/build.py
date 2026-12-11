@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     'bjornevatn-il-wp-plugin.php', 'includes/class-plugin.php',
     'includes/core/class-capabilities.php', 'includes/core/class-installer.php',
+    'includes/core/class-sponsors.php', 'includes/core/class-positions.php',
     'includes/core/class-football.php', 'includes/admin/class-admin.php', 'README.md', 'LICENSE',
 ]
 TARGET = ROOT / 'dist/bjornevatn-il-wp-plugin-0.3.0.zip'
