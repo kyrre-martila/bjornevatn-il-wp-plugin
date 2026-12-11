@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 final class BIL_WP_Installer {
-	public const SCHEMA_VERSION  = 2;
+	public const SCHEMA_VERSION  = 3;
 	private static bool $running = false;
 
 	public static function lock_name(): string {
@@ -85,6 +85,10 @@ final class BIL_WP_Installer {
 							}
 						},
 						2 => array( BIL_WP_Capabilities::class, 'install' ),
+						3 => static function () {
+							BIL_WP_Sponsors::install_defaults();
+							BIL_WP_Positions::install_defaults();
+						},
 					);
 					foreach ( $migrations as $target => $migration ) {
 						if ( $target <= $version ) {
