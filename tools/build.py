@@ -11,7 +11,7 @@ FILES = [
     'includes/core/class-sponsors.php', 'includes/core/class-positions.php',
     'includes/core/class-football.php', 'includes/admin/class-admin.php', 'README.md', 'LICENSE',
 ]
-TARGET = ROOT / 'dist/bjornevatn-il-wp-plugin-0.3.0.zip'
+TARGET = ROOT / 'dist/bjornevatn-il-wp-plugin-0.4.0.zip'
 TARGET.parent.mkdir(exist_ok=True)
 with ZipFile(TARGET, 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
     for name in sorted(FILES):
