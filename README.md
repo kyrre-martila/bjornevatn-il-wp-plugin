@@ -37,7 +37,7 @@ Node 24 is used for developer JS checks. Composer dependencies are locked develo
 
 The PHP integration suite loads real WordPress and exercises options, roles, object mapping, hooks, database locks and activation. It is not a WooCommerce checkout or mobile camera suite. Manually dispatched CI executes tests on every PHP/WordPress matrix cell and smoke-installs the built ZIP. `npm run lint` uses ESLint for maintained tooling and syntax checks only for quarantined scanner assets.
 
-`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only eight PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
+`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only nine PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
 
 ## Project documentation
 
