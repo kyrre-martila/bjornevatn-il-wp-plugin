@@ -10,7 +10,7 @@ cleanup() { base_wp db query "DROP DATABASE $package_db"; rm -rf "$package_path"
 trap cleanup EXIT
 WP_PATH="$package_path" WP_DB_NAME="$package_db" bash tools/setup-wp.sh
 wp() { php /tmp/bil-wp-cli.phar --allow-root --path="$package_path" "$@"; }
-wp plugin install "$(pwd)/dist/bjornevatn-il-wp-plugin-0.3.0.zip" --activate
-wp eval 'if (!BIL_WP_Installer::ready()) { throw new Exception("Packaged installation is not ready"); } if (!post_type_exists("bil_team") || !post_type_exists("bil_match")) { throw new Exception("Football post types missing"); } if (function_exists("kampimporter_hent")) { throw new Exception("Legacy importer loaded"); } echo "Packaged plugin active without WooCommerce; schema ready.\n";'
+wp plugin install "$(pwd)/dist/bjornevatn-il-wp-plugin-0.4.0.zip" --activate
+wp eval 'if (!BIL_WP_Installer::ready()) { throw new Exception("Packaged installation is not ready"); } if (!post_type_exists("bil_team") || !post_type_exists("bil_match")) { throw new Exception("Football post types missing"); } if (!post_type_exists("bil_sponsor") || !taxonomy_exists("bil_position") || !term_exists("chairperson", "bil_position") || !term_exists("generalsponsor", "bil_sponsor_level")) { throw new Exception("Sponsor or position defaults missing"); } if (function_exists("kampimporter_hent")) { throw new Exception("Legacy importer loaded"); } echo "Packaged plugin active without WooCommerce; schema ready.\n";'
 wp plugin deactivate bjornevatn-il-wp-plugin
-wp eval 'if (2 !== (int) get_option("bil_schema_version")) { throw new Exception("Deactivation erased schema state"); }'
+wp eval 'if (3 !== (int) get_option("bil_schema_version")) { throw new Exception("Deactivation erased schema state"); }'
