@@ -348,6 +348,42 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_public_team_details_respect_contact_consent_and_visibility(): void {
+        BIL_WP_Football::register();
+        $team = wp_insert_post(['post_type' => 'bil_team', 'post_status' => 'publish', 'post_title' => 'Public fixture']);
+        $person = wp_insert_user(['user_login' => 'bil_public_fixture', 'user_pass' => wp_generate_password(), 'user_email' => 'fixture@example.org', 'display_name' => 'Fixture Person']);
+        self::assertIsInt($person);
+        update_post_meta($team, 'bil_team_coaches', [$person]);
+        update_post_meta($team, '_bil_team_spond', 'TESTCODE');
+        update_user_meta($person, 'bil_phone', '12345678');
+        $previous = $GLOBALS['post'] ?? null;
+        try {
+            $GLOBALS['post'] = get_post($team);
+            wp_set_current_user(0);
+            $html = do_shortcode('[bil_team_coaches]');
+            self::assertStringContainsString('Fixture Person', $html);
+            self::assertStringNotContainsString('fixture@example.org', $html);
+            self::assertStringNotContainsString('12345678', $html);
+            update_user_meta($person, 'bil_public_contact', '1');
+            $html = do_shortcode('[bil_team_coaches]');
+            self::assertStringContainsString('fixture@example.org', $html);
+            self::assertStringContainsString('12345678', $html);
+            self::assertStringContainsString('TESTCODE', do_shortcode('[bil_team_spond]'));
+            self::assertSame('', do_shortcode('[bil_team_managers]'));
+            wp_update_post(['ID' => $team, 'post_password' => 'secret']);
+            $GLOBALS['post'] = get_post($team);
+            self::assertSame('', do_shortcode('[bil_team_coaches]'));
+            self::assertSame('', do_shortcode('[bil_team_spond]'));
+            self::assertSame('', BIL_WP_Football::fotball_url('https://fotball.no.evil.example/'));
+            self::assertSame('https://www.fotball.no/fotballdata/', BIL_WP_Football::fotball_url('https://www.fotball.no/fotballdata/'));
+        } finally {
+            wp_set_current_user($this->admin);
+            $GLOBALS['post'] = $previous;
+            wp_delete_post($team, true);
+            wp_delete_user($person);
+        }
+    }
+
     public function test_team_relationships_from_user_profile_and_cleanup(): void {
         self::assertTrue(BIL_WP_Installer::install());
         BIL_WP_Football::register();
