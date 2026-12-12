@@ -9,6 +9,7 @@ final class BIL_WP_Football {
 
 	public static function register(): void {
 		self::register_matches();
+		add_action( 'add_meta_boxes', array( self::class, 'hide_raw_meta_box' ), 99 );
 		foreach ( array( 'phone', 'photo', 'public_contact' ) as $field ) {
 			register_meta(
 				'user',
@@ -40,7 +41,7 @@ final class BIL_WP_Football {
 				'public'       => true,
 				'show_in_rest' => true,
 				'has_archive'  => false,
-				'rewrite'      => array( 'slug' => 'lag' ),
+				'rewrite'      => array( 'slug' => 'lag', 'with_front' => false ),
 				'supports'     => array( 'title', 'editor', 'thumbnail', 'custom-fields' ),
 			)
 		);
@@ -115,6 +116,12 @@ final class BIL_WP_Football {
 		add_action( 'edit_user_profile_update', array( self::class, 'save_profile' ) );
 	}
 
+	public static function hide_raw_meta_box(): void {
+		foreach ( array( 'bil_team', 'bil_match' ) as $type ) {
+			remove_meta_box( 'postcustom', $type, 'normal' );
+		}
+	}
+
 	private static function register_matches(): void {
 		register_post_type(
 			'bil_match',
@@ -127,7 +134,7 @@ final class BIL_WP_Football {
 				'public'       => true,
 				'show_in_rest' => true,
 				'has_archive'  => false,
-				'rewrite'      => array( 'slug' => 'kamp' ),
+				'rewrite'      => array( 'slug' => 'kamp', 'with_front' => false ),
 				'supports'     => array( 'title', 'custom-fields' ),
 			)
 		);
@@ -349,14 +356,14 @@ final class BIL_WP_Football {
 	}
 
 	private static function relationship_picker( string $name, string $label, array $options, array $selected ): void {
-		echo '<fieldset class="bil-relationship-picker" style="margin:12px 0"><legend><strong>' . esc_html( $label ) . '</strong></legend>';
-		echo '<input type="hidden" name="' . esc_attr( $name ) . '_present" value="1"><div class="bil-selected">';
+		echo '<fieldset class="bil-relationship-picker" style="margin:16px 0;min-width:0;max-width:100%"><legend style="font-size:14px;line-height:1.5;margin-bottom:8px"><strong>' . esc_html( $label ) . '</strong></legend>';
+		echo '<input type="hidden" name="' . esc_attr( $name ) . '_present" value="1"><div class="bil-selected" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">';
 		foreach ( $options as $id => $title ) {
 			if ( in_array( (int) $id, array_map( 'intval', $selected ), true ) ) {
-				echo '<label style="display:block"><input type="checkbox" checked name="' . esc_attr( $name ) . '[]" value="' . esc_attr( $id ) . '"> ' . esc_html( $title ) . '</label>';
+				echo '<label style="display:inline-flex;align-items:center;gap:8px;padding:6px 10px;background:#fff;border:1px solid #c3c4c7;border-radius:4px"><input style="margin:0" type="checkbox" checked name="' . esc_attr( $name ) . '[]" value="' . esc_attr( $id ) . '"> ' . esc_html( $title ) . '</label>';
 			}
 		}
-		echo '</div><input type="search" class="bil-search" placeholder="Søk og legg til …" aria-label="' . esc_attr( $label ) . '"><div class="bil-options" hidden style="max-height:180px;overflow:auto">';
+		echo '</div><input type="search" class="bil-search" style="width:100%;max-width:420px;box-sizing:border-box" placeholder="Søk og legg til …" aria-label="' . esc_attr( $label ) . '"><div class="bil-options" hidden style="max-height:180px;overflow:auto">';
 		foreach ( $options as $id => $title ) {
 			echo '<button type="button" class="button bil-add-option" data-id="' . esc_attr( $id ) . '" style="display:block;margin:3px 0">' . esc_html( $title ) . '</button>';
 		}
@@ -374,16 +381,19 @@ final class BIL_WP_Football {
 				}
 			}
 			search.addEventListener('input', filter);
-			selected.addEventListener('change', filter);
+			selected.addEventListener('change', function (event) {
+				if (event.target.type === 'checkbox' && !event.target.checked) event.target.closest('label').remove();
+				filter();
+			});
 			options.addEventListener('click', function (event) {
 				const button = event.target.closest('.bil-add-option');
 				if (!button) return;
 				let input = Array.from(selected.querySelectorAll('input')).find(item => item.value === button.dataset.id);
 				if (!input) {
 					const label = document.createElement('label');
-					label.style.display = 'block';
+					label.style.cssText = 'display:inline-flex;align-items:center;gap:8px;padding:6px 10px;background:#fff;border:1px solid #c3c4c7;border-radius:4px';
 					input = document.createElement('input');
-					input.type = 'checkbox'; input.name = name; input.value = button.dataset.id;
+					input.style.margin = '0'; input.type = 'checkbox'; input.name = name; input.value = button.dataset.id;
 					label.append(input, document.createTextNode(' ' + button.textContent));
 					selected.append(label);
 				}
@@ -425,8 +435,8 @@ final class BIL_WP_Football {
 		wp_nonce_field( 'bil_profile_save', 'bil_profile_nonce' );
 		echo '<h2>Klubbopplysninger</h2><table class="form-table">';
 		foreach ( array(
-			'phone' => 'Telefon',
-			'photo' => 'Profilbilde (medie-ID)',
+			'phone'    => 'Telefon',
+			'photo'    => 'Profilbilde (medie-ID)',
 		) as $key => $label ) {
 			echo '<tr><th><label for="bil_' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td><input class="regular-text" id="bil_' . esc_attr( $key ) . '" name="bil_' . esc_attr( $key ) . '" value="' . esc_attr( get_user_meta( $user->ID, 'bil_' . $key, true ) ) . '"></td></tr>';
 		}

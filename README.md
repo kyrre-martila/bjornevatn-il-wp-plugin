@@ -1,4 +1,4 @@
-# Bjørnevatn IL – WordPress plugin 0.4.0
+# Bjørnevatn IL – WordPress plugin 0.4.1
 
 Modular foundation for a clean WordPress installation. Core installation, separate capabilities, Norwegian overview/settings/diagnostics and release tooling are implemented. The plugin works without WooCommerce.
 
@@ -9,8 +9,8 @@ Native team and match post types are implemented. Sponsors and user-linked club 
 Requirements: PHP 8.3+, WordPress 7.0+, MySQL 8.4+ or MariaDB 10.11+, single site. Tested combinations and limits are recorded in [runtime requirements](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/RUNTIME.md). WooCommerce, PDF/QR extensions and page builders are not required. Multisite is unsupported and activation is rejected.
 
 1. Build with `python3 tools/build.py` or download the ZIP artifact from the Foundation CI workflow.
-2. Upload `dist/bjornevatn-il-wp-plugin-0.4.0.zip` through WordPress Plugins → Add New → Upload Plugin and activate.
-3. Open **Bjørnevatn IL → Diagnostikk**. Plugin version 0.4.0 and installed schema 3 should appear.
+2. Upload `dist/bjornevatn-il-wp-plugin-0.4.1.zip` through WordPress Plugins → Add New → Upload Plugin and activate.
+3. Open **Bjørnevatn IL → Diagnostikk**. Plugin version 0.4.1 and installed schema 3 should appear.
 4. After upgrading, if schema 3 is not installed, use **Fullfør installasjon / prøv igjen** in Diagnostics. If installation failed, correct database/runtime access and use **Fullfør installasjon / prøv igjen**. Settings writes stay blocked until installation completes.
 5. Under **Innstillinger**, set the club name. Assign dedicated club roles deliberately through WordPress user administration; do not give inspectors administrator access.
 
