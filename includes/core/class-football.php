@@ -48,6 +48,17 @@ final class BIL_WP_Football {
 				'supports'     => array( 'title', 'editor', 'thumbnail', 'custom-fields', 'page-attributes' ),
 			)
 		);
+		register_post_meta(
+			'bil_team',
+			'bil_team_fotball_url',
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'show_in_rest'      => true,
+				'sanitize_callback' => array( self::class, 'fotball_url' ),
+				'auth_callback'     => static fn( $allowed, $key, $id ) => current_user_can( 'edit_post', $id ),
+			)
+		);
 		$auth = static fn( $allowed, $key, $id ) => current_user_can( 'edit_post', $id );
 		foreach ( array( 'level', 'spond' ) as $field ) {
 			register_post_meta(
@@ -117,6 +128,11 @@ final class BIL_WP_Football {
 		add_action( 'edit_user_profile', array( self::class, 'profile' ) );
 		add_action( 'personal_options_update', array( self::class, 'save_profile' ) );
 		add_action( 'edit_user_profile_update', array( self::class, 'save_profile' ) );
+	}
+
+	public static function fotball_url( $value ): string {
+		$url = is_string( $value ) ? esc_url_raw( $value, array( 'https' ) ) : '';
+		return 'https' === wp_parse_url( $url, PHP_URL_SCHEME ) && in_array( strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ), array( 'fotball.no', 'www.fotball.no' ), true ) ? $url : '';
 	}
 
 	public static function hide_raw_meta_box(): void {
@@ -300,6 +316,7 @@ final class BIL_WP_Football {
 			echo '<option value="' . esc_attr( $key ) . '"' . selected( $level, $key, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select></label></p><p><label>Spond-kode <input name="bil_spond" value="' . esc_attr( get_post_meta( $post->ID, '_bil_team_spond', true ) ) . '"></label></p>';
+		echo '<p><label>Min Fotball / Fotball.no <input type="url" class="regular-text" name="bil_fotball_url" value="' . esc_attr( get_post_meta( $post->ID, 'bil_team_fotball_url', true ) ) . '"></label></p>';
 		$users   = get_users(
 			array(
 				'orderby' => 'display_name',
@@ -351,6 +368,9 @@ final class BIL_WP_Football {
 			update_post_meta( $id, 'bil_team_level', $level );
 		}
 		update_post_meta( $id, '_bil_team_spond', sanitize_text_field( wp_unslash( $_POST['bil_spond'] ?? '' ) ) );
+		if ( isset( $_POST['bil_fotball_url'] ) && is_string( $_POST['bil_fotball_url'] ) ) {
+			update_post_meta( $id, 'bil_team_fotball_url', self::fotball_url( wp_unslash( $_POST['bil_fotball_url'] ) ) );
+		}
 		foreach ( array( 'coaches', 'managers', 'training' ) as $key ) {
 			$value = wp_unslash( $_POST[ 'bil_' . $key ] ?? array() );
 			if ( 'training' === $key && is_array( $value ) && count( self::training( $value ) ) !== count( $value ) ) {

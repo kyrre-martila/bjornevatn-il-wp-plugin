@@ -348,6 +348,23 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_team_fotball_url(): void {
+        BIL_WP_Football::register();
+        $team = wp_insert_post(['post_type' => 'bil_team', 'post_status' => 'publish', 'post_title' => 'URL fixture']);
+        $url = 'https://www.fotball.no/fotballdata/lag/?fiksId=123';
+        try {
+            update_post_meta($team, 'bil_team_fotball_url', $url);
+            self::assertSame($url, get_post_meta($team, 'bil_team_fotball_url', true));
+            self::assertTrue(get_registered_meta_keys('post', 'bil_team')['bil_team_fotball_url']['show_in_rest']);
+            self::assertSame('', BIL_WP_Football::fotball_url('https://fotball.no.evil.example/'));
+            self::assertSame('', BIL_WP_Football::fotball_url('http://www.fotball.no/'));
+            self::assertSame('', BIL_WP_Football::fotball_url(''));
+            self::assertSame($url, BIL_WP_Football::fotball_url($url));
+        } finally {
+            wp_delete_post($team, true);
+        }
+    }
+
     public function test_team_relationships_from_user_profile_and_cleanup(): void {
         self::assertTrue(BIL_WP_Installer::install());
         BIL_WP_Football::register();
