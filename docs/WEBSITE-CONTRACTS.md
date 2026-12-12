@@ -40,9 +40,11 @@ Training rules describe local recurring time; expansion takes a bounded date ran
 
 Draft hero precedence: match override → associated club-team hero → club fallback → null. Multiple club teams need an owner-approved tie-break; do not silently choose an arbitrary team. Public data never includes tokens, order references, holders or unimplemented sale links. Source IDs are not derived from labels/time.
 
-## Sponsor (`bil_sponsor` proposal)
+## Sponsor and club positions (implemented in 0.4.0)
 
-`id` positive integer; `name` bounded text; `logo_image_id` image attachment; `website_url` validated HTTPS URL; `tier` allowlisted owner-approved slug; `valid_from`/`valid_to` ISO dates with explicit timezone; `display_order` integer 0–10000. Proposed validity is inclusive local calendar dates (end becomes next local midnight exclusively); absent bounds are unbounded. Only published, currently eligible agreements are public. Tier order and sponsor publication policy require approval. No private agreement/contact/payment metadata in projections.
+Sponsors use `bil_sponsor`, native title, content, featured image, publication status and `menu_order`. Optional website URL is stored as `bil_sponsor_url`. The `bil_sponsor_level` taxonomy starts with Generalsponsor, Hovedsponsor and Sponsor. Public lists query published sponsors and order by menu_order ASC, ID ASC. No agreement validity dates or private financial metadata are implemented.
+
+Club positions use the non-public hierarchical user taxonomy `bil_position`. Term relationships link existing users to positions; `bil_position_order` stores sibling ordering. WordPress access roles remain separate. Public contact projection is not implemented; do not expose raw user metadata in builder templates.
 
 ## Intended WordPress query and REST surfaces
 

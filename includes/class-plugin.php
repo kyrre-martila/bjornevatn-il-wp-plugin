@@ -9,7 +9,10 @@ final class BIL_WP_Plugin {
 		require_once __DIR__ . '/core/class-capabilities.php';
 		require_once __DIR__ . '/core/class-installer.php';
 		require_once __DIR__ . '/admin/class-admin.php';
+		require_once __DIR__ . '/admin/class-ordering.php';
 		require_once __DIR__ . '/core/class-football.php';
+		require_once __DIR__ . '/core/class-sponsors.php';
+		require_once __DIR__ . '/core/class-positions.php';
 		register_activation_hook( BIL_WP_FILE, array( BIL_WP_Installer::class, 'activate' ) );
 		add_action( 'plugins_loaded', array( self::class, 'boot' ) );
 	}
@@ -22,6 +25,8 @@ final class BIL_WP_Plugin {
 			static function () {
 				if ( BIL_WP_Installer::ready() ) {
 					BIL_WP_Football::register();
+					BIL_WP_Sponsors::register();
+					BIL_WP_Positions::register();
 				}
 			}
 		);
@@ -33,7 +38,8 @@ final class BIL_WP_Plugin {
 			'administration' => true,
 			'teams'          => true,
 			'matches'        => true,
-			'sponsors'       => false,
+			'sponsors'       => true,
+			'positions'      => true,
 			'public-data'    => false,
 			'ticketing'      => false,
 			'woocommerce'    => false,

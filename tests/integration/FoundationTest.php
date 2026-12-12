@@ -30,7 +30,7 @@ final class FoundationTest extends TestCase {
         self::assertFalse(BIL_WP_Installer::ready());
         self::assertTrue(BIL_WP_Installer::install());
         self::assertTrue(BIL_WP_Installer::ready());
-        self::assertSame(2, (int) get_option('bil_schema_version'));
+        self::assertSame(3, (int) get_option('bil_schema_version'));
         self::assertNotSame(BIL_WP_VERSION, (string) get_option('bil_schema_version'));
         self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Synthetic club']));
         self::assertTrue(BIL_WP_Installer::install());
@@ -66,7 +66,7 @@ final class FoundationTest extends TestCase {
         add_role('administrator', 'Administrator', ['read' => true, 'manage_options' => true]);
         self::assertTrue(BIL_WP_Installer::install());
         self::assertSame(['club_name' => 'Preserve completed step'], get_option('bil_settings'));
-        self::assertSame(2, (int) get_option('bil_schema_version'));
+        self::assertSame(3, (int) get_option('bil_schema_version'));
     }
 
     public function test_unknown_future_schema_never_downgrades_or_writes(): void {
@@ -230,7 +230,9 @@ final class FoundationTest extends TestCase {
         $html = ob_get_clean();
         self::assertStringNotContainsString('<script>alert(1)</script>', $html);
         self::assertStringContainsString(BIL_WP_VERSION, $html);
-        self::assertStringContainsString('2 / 2', $html);
+        self::assertStringContainsString('3 / 3', $html);
+        self::assertStringContainsString('Verv: Aktiv', $html);
+        self::assertStringContainsString('Sponsorer: Aktiv', $html);
         self::assertStringContainsString('Ikke installert; ikke påkrevd', $html);
     }
 

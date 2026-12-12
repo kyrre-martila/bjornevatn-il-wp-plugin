@@ -10,7 +10,7 @@ final class BIL_WP_Football {
 	public static function register(): void {
 		self::register_matches();
 		add_action( 'add_meta_boxes', array( self::class, 'hide_raw_meta_box' ), 99 );
-		foreach ( array( 'phone', 'position', 'photo', 'public_contact' ) as $field ) {
+		foreach ( array( 'phone', 'photo', 'public_contact' ) as $field ) {
 			register_meta(
 				'user',
 				'bil_' . $field,
@@ -41,7 +41,10 @@ final class BIL_WP_Football {
 				'public'       => true,
 				'show_in_rest' => true,
 				'has_archive'  => false,
-				'rewrite'      => array( 'slug' => 'lag' ),
+				'rewrite'      => array(
+					'slug'       => 'lag',
+					'with_front' => false,
+				),
 				'supports'     => array( 'title', 'editor', 'thumbnail', 'custom-fields' ),
 			)
 		);
@@ -134,7 +137,10 @@ final class BIL_WP_Football {
 				'public'       => true,
 				'show_in_rest' => true,
 				'has_archive'  => false,
-				'rewrite'      => array( 'slug' => 'kamp' ),
+				'rewrite'      => array(
+					'slug'       => 'kamp',
+					'with_front' => false,
+				),
 				'supports'     => array( 'title', 'custom-fields' ),
 			)
 		);
@@ -435,9 +441,8 @@ final class BIL_WP_Football {
 		wp_nonce_field( 'bil_profile_save', 'bil_profile_nonce' );
 		echo '<h2>Klubbopplysninger</h2><table class="form-table">';
 		foreach ( array(
-			'phone'    => 'Telefon',
-			'position' => 'Verv i klubben',
-			'photo'    => 'Profilbilde (medie-ID)',
+			'phone' => 'Telefon',
+			'photo' => 'Profilbilde (medie-ID)',
 		) as $key => $label ) {
 			echo '<tr><th><label for="bil_' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td><input class="regular-text" id="bil_' . esc_attr( $key ) . '" name="bil_' . esc_attr( $key ) . '" value="' . esc_attr( get_user_meta( $user->ID, 'bil_' . $key, true ) ) . '"></td></tr>';
 		}
@@ -481,7 +486,7 @@ final class BIL_WP_Football {
 		if ( ! current_user_can( 'edit_user', $id ) || ! isset( $_POST['bil_profile_nonce'] ) || ! is_string( $_POST['bil_profile_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['bil_profile_nonce'] ) ), 'bil_profile_save' ) ) {
 			return;
 		}
-		foreach ( array( 'phone', 'position', 'photo' ) as $key ) {
+		foreach ( array( 'phone', 'photo' ) as $key ) {
 			$value = sanitize_text_field( wp_unslash( $_POST[ 'bil_' . $key ] ?? '' ) );
 			update_user_meta( $id, 'bil_' . $key, 'photo' === $key ? absint( $value ) : $value );
 		}

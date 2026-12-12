@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     'bjornevatn-il-wp-plugin.php', 'includes/class-plugin.php',
     'includes/core/class-capabilities.php', 'includes/core/class-installer.php',
-    'includes/core/class-football.php', 'includes/admin/class-admin.php', 'README.md', 'LICENSE',
+    'includes/core/class-sponsors.php', 'includes/core/class-positions.php',
+    'includes/core/class-football.php', 'includes/admin/class-admin.php', 'includes/admin/class-ordering.php', 'README.md', 'LICENSE',
 ]
 version = re.search(r'^ \* Version: ([0-9]+\.[0-9]+\.[0-9]+)$', (ROOT / 'bjornevatn-il-wp-plugin.php').read_text(), re.M).group(1)
 TARGET = ROOT / f'dist/bjornevatn-il-wp-plugin-{version}.zip'

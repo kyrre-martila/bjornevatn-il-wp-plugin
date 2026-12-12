@@ -86,6 +86,7 @@ final class BIL_WP_Admin {
 			'teams'          => __( 'Lag', 'bjornevatn-il' ),
 			'matches'        => __( 'Kamper', 'bjornevatn-il' ),
 			'sponsors'       => __( 'Sponsorer', 'bjornevatn-il' ),
+			'positions'      => __( 'Verv', 'bjornevatn-il' ),
 			'public-data'    => __( 'Nettsidedata', 'bjornevatn-il' ),
 			'ticketing'      => __( 'Billetter', 'bjornevatn-il' ),
 			'woocommerce'    => __( 'WooCommerce-integrasjon', 'bjornevatn-il' ),
