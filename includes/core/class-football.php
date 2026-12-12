@@ -45,7 +45,7 @@ final class BIL_WP_Football {
 					'slug'       => 'lag',
 					'with_front' => false,
 				),
-				'supports'     => array( 'title', 'editor', 'thumbnail', 'custom-fields' ),
+				'supports'     => array( 'title', 'editor', 'thumbnail', 'custom-fields', 'page-attributes' ),
 			)
 		);
 		$auth = static fn( $allowed, $key, $id ) => current_user_can( 'edit_post', $id );
