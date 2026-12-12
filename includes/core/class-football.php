@@ -40,7 +40,7 @@ final class BIL_WP_Football {
 				'public'       => true,
 				'show_in_rest' => true,
 				'has_archive'  => false,
-				'rewrite'      => array( 'slug' => 'lag' ),
+				'rewrite'      => array( 'slug' => 'lag', 'with_front' => false ),
 				'supports'     => array( 'title', 'editor', 'thumbnail', 'custom-fields' ),
 			)
 		);
@@ -127,7 +127,7 @@ final class BIL_WP_Football {
 				'public'       => true,
 				'show_in_rest' => true,
 				'has_archive'  => false,
-				'rewrite'      => array( 'slug' => 'kamp' ),
+				'rewrite'      => array( 'slug' => 'kamp', 'with_front' => false ),
 				'supports'     => array( 'title', 'custom-fields' ),
 			)
 		);
