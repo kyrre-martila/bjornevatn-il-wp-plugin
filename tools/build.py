@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Allowlisted, byte reproducible release; no runtime third-party code in Phase 1."""
 from pathlib import Path
+import re
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import hashlib
 
@@ -10,7 +11,8 @@ FILES = [
     'includes/core/class-capabilities.php', 'includes/core/class-installer.php',
     'includes/core/class-football.php', 'includes/admin/class-admin.php', 'README.md', 'LICENSE',
 ]
-TARGET = ROOT / 'dist/bjornevatn-il-wp-plugin-0.3.0.zip'
+version = re.search(r'^ \* Version: ([0-9]+\.[0-9]+\.[0-9]+)$', (ROOT / 'bjornevatn-il-wp-plugin.php').read_text(), re.M).group(1)
+TARGET = ROOT / f'dist/bjornevatn-il-wp-plugin-{version}.zip'
 TARGET.parent.mkdir(exist_ok=True)
 with ZipFile(TARGET, 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
     for name in sorted(FILES):
