@@ -48,9 +48,6 @@ final class BIL_WP_Football {
 				'supports'     => array( 'title', 'editor', 'thumbnail', 'custom-fields', 'page-attributes' ),
 			)
 		);
-		add_shortcode( 'bil_team_coaches', static fn() => self::public_people( 'coaches', 'Trenere' ) );
-		add_shortcode( 'bil_team_managers', static fn() => self::public_people( 'managers', 'Lagadministratorer' ) );
-		add_shortcode( 'bil_team_spond', array( self::class, 'public_spond' ) );
 		register_post_meta(
 			'bil_team',
 			'bil_team_fotball_url',
@@ -135,49 +132,7 @@ final class BIL_WP_Football {
 
 	public static function fotball_url( $value ): string {
 		$url = is_string( $value ) ? esc_url_raw( $value, array( 'https' ) ) : '';
-		return in_array( strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ), array( 'fotball.no', 'www.fotball.no' ), true ) ? $url : '';
-	}
-
-	private static function public_team(): int {
-		$post = get_post();
-		return $post && 'bil_team' === $post->post_type && 'publish' === $post->post_status && '' === $post->post_password ? $post->ID : 0;
-	}
-
-	public static function public_spond(): string {
-		$id   = self::public_team();
-		$code = $id ? get_post_meta( $id, '_bil_team_spond', true ) : '';
-		return $code ? '<section class="bil-team-spond"><h2>Spond</h2><p>Gruppekode: <strong>' . esc_html( $code ) . '</strong></p></section>' : '';
-	}
-
-	private static function public_people( string $key, string $label ): string {
-		$id = self::public_team();
-		if ( ! $id ) {
-			return '';
-		}
-		$items = '';
-		foreach ( self::users( get_post_meta( $id, 'bil_team_' . $key, true ) ) as $user_id ) {
-			$user = get_userdata( $user_id );
-			if ( ! $user ) {
-				continue;
-			}
-			$items .= '<li class="bil-team-person">';
-			$photo  = absint( get_user_meta( $user_id, 'bil_photo', true ) );
-			if ( $photo && 'inherit' === get_post_status( $photo ) && wp_attachment_is_image( $photo ) ) {
-				$items .= wp_get_attachment_image( $photo, 'thumbnail', false, array( 'alt' => '' ) );
-			}
-			$items .= '<strong>' . esc_html( $user->display_name ) . '</strong>';
-			if ( '1' === (string) get_user_meta( $user_id, 'bil_public_contact', true ) ) {
-				$phone = (string) get_user_meta( $user_id, 'bil_phone', true );
-				if ( $phone ) {
-					$items .= '<a href="' . esc_url( 'tel:' . preg_replace( '/[^0-9+]/', '', $phone ) ) . '">' . esc_html( $phone ) . '</a>';
-				}
-				if ( is_email( $user->user_email ) ) {
-					$items .= '<a href="' . esc_url( 'mailto:' . $user->user_email ) . '">' . esc_html( $user->user_email ) . '</a>';
-				}
-			}
-			$items .= '</li>';
-		}
-		return $items ? '<section class="bil-team-people"><h2>' . esc_html( $label ) . '</h2><ul class="bil-team-people__list">' . $items . '</ul></section>' : '';
+		return 'https' === wp_parse_url( $url, PHP_URL_SCHEME ) && in_array( strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ), array( 'fotball.no', 'www.fotball.no' ), true ) ? $url : '';
 	}
 
 	public static function hide_raw_meta_box(): void {
@@ -361,7 +316,7 @@ final class BIL_WP_Football {
 			echo '<option value="' . esc_attr( $key ) . '"' . selected( $level, $key, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select></label></p><p><label>Spond-kode <input name="bil_spond" value="' . esc_attr( get_post_meta( $post->ID, '_bil_team_spond', true ) ) . '"></label></p>';
-		echo '<p><label>Fotball.no <input type="url" class="regular-text" name="bil_fotball_url" value="' . esc_attr( get_post_meta( $post->ID, 'bil_team_fotball_url', true ) ) . '"></label></p>';
+		echo '<p><label>Min Fotball / Fotball.no <input type="url" class="regular-text" name="bil_fotball_url" value="' . esc_attr( get_post_meta( $post->ID, 'bil_team_fotball_url', true ) ) . '"></label></p>';
 		$users   = get_users(
 			array(
 				'orderby' => 'display_name',
