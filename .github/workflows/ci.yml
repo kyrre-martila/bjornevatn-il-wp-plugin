@@ -67,6 +67,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     env:
       RELEASE_TAG: ${{ inputs.release_version }}
       GH_TOKEN: ${{ github.token }}
