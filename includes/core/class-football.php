@@ -172,7 +172,13 @@ final class BIL_WP_Football {
 			if ( '' === $url || metadata_exists( 'post', $team->ID, 'bil_team_fotball_links' ) ) {
 				continue;
 			}
-			$rows = array( array( 'name' => sanitize_text_field( $team->post_title ) ?: 'Min Fotball', 'url' => $url ) );
+			$name = sanitize_text_field( $team->post_title );
+			$rows = array(
+				array(
+					'name' => '' !== $name ? $name : 'Min Fotball',
+					'url'  => $url,
+				),
+			);
 			if ( ! update_post_meta( $team->ID, 'bil_team_fotball_links', wp_slash( $rows ) ) ) {
 				throw new RuntimeException( 'fotball_links_migration_failed' );
 			}
