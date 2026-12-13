@@ -230,7 +230,7 @@ final class FoundationTest extends TestCase {
         $html = ob_get_clean();
         self::assertStringNotContainsString('<script>alert(1)</script>', $html);
         self::assertStringContainsString(BIL_WP_VERSION, $html);
-        self::assertStringContainsString('3 / 3', $html);
+        self::assertStringContainsString('4 / 4', $html);
         self::assertStringContainsString('Verv: Aktiv', $html);
         self::assertStringContainsString('Sponsorer: Aktiv', $html);
         self::assertStringContainsString('Ikke installert; ikke påkrevd', $html);
