@@ -15,7 +15,7 @@ final class SponsorPositionTest extends TestCase {
             self::assertGreaterThan(0, $team);
             update_option('bil_schema_version', 2);
             self::assertTrue(BIL_WP_Installer::install());
-            self::assertSame(3, (int) get_option('bil_schema_version'));
+            self::assertSame(4, (int) get_option('bil_schema_version'));
             self::assertSame('Upgrade regression team', get_post($team)->post_title);
             self::assertTrue(post_type_exists('bil_sponsor'));
             self::assertTrue(taxonomy_exists('bil_position'));

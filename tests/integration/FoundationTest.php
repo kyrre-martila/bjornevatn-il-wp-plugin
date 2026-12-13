@@ -30,7 +30,7 @@ final class FoundationTest extends TestCase {
         self::assertFalse(BIL_WP_Installer::ready());
         self::assertTrue(BIL_WP_Installer::install());
         self::assertTrue(BIL_WP_Installer::ready());
-        self::assertSame(3, (int) get_option('bil_schema_version'));
+        self::assertSame(4, (int) get_option('bil_schema_version'));
         self::assertNotSame(BIL_WP_VERSION, (string) get_option('bil_schema_version'));
         self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Synthetic club']));
         self::assertTrue(BIL_WP_Installer::install());
@@ -66,7 +66,7 @@ final class FoundationTest extends TestCase {
         add_role('administrator', 'Administrator', ['read' => true, 'manage_options' => true]);
         self::assertTrue(BIL_WP_Installer::install());
         self::assertSame(['club_name' => 'Preserve completed step'], get_option('bil_settings'));
-        self::assertSame(3, (int) get_option('bil_schema_version'));
+        self::assertSame(4, (int) get_option('bil_schema_version'));
     }
 
     public function test_unknown_future_schema_never_downgrades_or_writes(): void {
@@ -348,14 +348,15 @@ final class FoundationTest extends TestCase {
         }
     }
 
-    public function test_team_fotball_url(): void {
+    public function test_team_fotball_links(): void {
         BIL_WP_Football::register();
         $team = wp_insert_post(['post_type' => 'bil_team', 'post_status' => 'publish', 'post_title' => 'URL fixture']);
         $url = 'https://www.fotball.no/fotballdata/lag/?fiksId=123';
         try {
-            update_post_meta($team, 'bil_team_fotball_url', $url);
-            self::assertSame($url, get_post_meta($team, 'bil_team_fotball_url', true));
-            self::assertTrue(get_registered_meta_keys('post', 'bil_team')['bil_team_fotball_url']['show_in_rest']);
+            $rows = [['name' => 'Lag 1', 'url' => $url], ['name' => 'Lag 2', 'url' => $url . '4']];
+            update_post_meta($team, 'bil_team_fotball_links', $rows);
+            self::assertSame($rows, get_post_meta($team, 'bil_team_fotball_links', true));
+            self::assertSame('object', get_registered_meta_keys('post', 'bil_team')['bil_team_fotball_links']['show_in_rest']['schema']['items']['type']);
             self::assertSame('', BIL_WP_Football::fotball_url('https://fotball.no.evil.example/'));
             self::assertSame('', BIL_WP_Football::fotball_url('http://www.fotball.no/'));
             self::assertSame('', BIL_WP_Football::fotball_url(''));

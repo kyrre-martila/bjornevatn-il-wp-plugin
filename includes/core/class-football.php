@@ -50,12 +50,22 @@ final class BIL_WP_Football {
 		);
 		register_post_meta(
 			'bil_team',
-			'bil_team_fotball_url',
+			'bil_team_fotball_links',
 			array(
-				'type'              => 'string',
+				'type'              => 'array',
 				'single'            => true,
-				'show_in_rest'      => true,
-				'sanitize_callback' => array( self::class, 'fotball_url' ),
+				'default'           => array(),
+				'show_in_rest'      => array(
+					'schema' => array(
+						'items' => array(
+							'type'                 => 'object',
+							'additionalProperties' => false,
+							'required'             => array( 'name', 'url' ),
+							'properties'           => array_fill_keys( array( 'name', 'url' ), array( 'type' => 'string' ) ),
+						),
+					),
+				),
+				'sanitize_callback' => array( self::class, 'fotball_links' ),
 				'auth_callback'     => static fn( $allowed, $key, $id ) => current_user_can( 'edit_post', $id ),
 			)
 		);
@@ -120,6 +130,9 @@ final class BIL_WP_Football {
 				if ( isset( $_GET['bil_training_invalid'] ) && '1' === $_GET['bil_training_invalid'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 					echo '<div class="notice notice-error"><p>Treningstidene ble ikke lagret. Kontroller dag, klokkeslett og sted.</p></div>';
 				}
+				if ( isset( $_GET['bil_fotball_invalid'] ) && '1' === $_GET['bil_fotball_invalid'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+					echo '<div class="notice notice-error"><p>Fotball-lenkene ble ikke lagret. Kontroller lagnavn og HTTPS-lenker til fotball.no.</p></div>';
+				}
 			}
 		);
 		add_action( 'deleted_user', array( self::class, 'remove_deleted_user' ) );
@@ -133,6 +146,45 @@ final class BIL_WP_Football {
 	public static function fotball_url( $value ): string {
 		$url = is_string( $value ) ? esc_url_raw( $value, array( 'https' ) ) : '';
 		return 'https' === wp_parse_url( $url, PHP_URL_SCHEME ) && in_array( strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ), array( 'fotball.no', 'www.fotball.no' ), true ) ? $url : '';
+	}
+
+	public static function fotball_links( $value ): array {
+		$result = array();
+		foreach ( is_array( $value ) ? $value : array() as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$name = is_string( $row['name'] ?? null ) ? sanitize_text_field( $row['name'] ) : '';
+			$url  = self::fotball_url( $row['url'] ?? '' );
+			if ( '' !== $name && '' !== $url ) {
+				$result[] = array(
+					'name' => $name,
+					'url'  => $url,
+				);
+			}
+		}
+		return $result;
+	}
+
+	public static function migrate_fotball_links(): void {
+		foreach ( self::teams() as $team ) {
+			$url = self::fotball_url( get_post_meta( $team->ID, 'bil_team_fotball_url', true ) );
+			if ( '' === $url || metadata_exists( 'post', $team->ID, 'bil_team_fotball_links' ) ) {
+				continue;
+			}
+			$rows = array( array( 'name' => sanitize_text_field( $team->post_title ) ?: 'Min Fotball', 'url' => $url ) );
+			if ( ! update_post_meta( $team->ID, 'bil_team_fotball_links', wp_slash( $rows ) ) ) {
+				throw new RuntimeException( 'fotball_links_migration_failed' );
+			}
+		}
+	}
+
+	private static function fotball_row( $index, array $row ): void {
+		$name = 'bil_fotball_links[' . $index . ']';
+		echo '<div class="bil-fotball-row" style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">';
+		echo '<label>Lagnavn <input type="text" name="' . esc_attr( $name . '[name]' ) . '" value="' . esc_attr( $row['name'] ?? '' ) . '" required></label>';
+		echo '<label>URL <input type="url" class="regular-text" name="' . esc_attr( $name . '[url]' ) . '" value="' . esc_attr( $row['url'] ?? '' ) . '" required></label>';
+		echo '<button type="button" class="button bil-remove-fotball">Fjern</button></div>';
 	}
 
 	public static function hide_raw_meta_box(): void {
@@ -316,7 +368,13 @@ final class BIL_WP_Football {
 			echo '<option value="' . esc_attr( $key ) . '"' . selected( $level, $key, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select></label></p><p><label>Spond-kode <input name="bil_spond" value="' . esc_attr( get_post_meta( $post->ID, '_bil_team_spond', true ) ) . '"></label></p>';
-		echo '<p><label>Min Fotball / Fotball.no <input type="url" class="regular-text" name="bil_fotball_url" value="' . esc_attr( get_post_meta( $post->ID, 'bil_team_fotball_url', true ) ) . '"></label></p>';
+		echo '<h3>Min Fotball / Fotball.no</h3><input type="hidden" name="bil_fotball_links_present" value="1"><div id="bil-fotball">';
+		foreach ( self::fotball_links( get_post_meta( $post->ID, 'bil_team_fotball_links', true ) ) as $index => $row ) {
+			self::fotball_row( $index, $row );
+		}
+		echo '</div><template id="bil-fotball-template">';
+		self::fotball_row( '__INDEX__', array() );
+		echo '</template><button type="button" class="button" id="bil-add-fotball">Legg til lag</button>';
 		$users   = get_users(
 			array(
 				'orderby' => 'display_name',
@@ -346,14 +404,16 @@ final class BIL_WP_Football {
 		?>
 		<script>
 		(function () {
-			const rows = document.getElementById('bil-training');
-			let index = rows.children.length;
-			document.getElementById('bil-add-training').addEventListener('click', function () {
-				rows.insertAdjacentHTML('beforeend', document.getElementById('bil-training-template').innerHTML.replaceAll('__INDEX__', String(index++)));
-			});
-			rows.addEventListener('click', function (event) {
-				if (event.target.matches('.bil-remove-training')) event.target.closest('.bil-training-row').remove();
-			});
+			for (const type of ['training', 'fotball']) {
+				const rows = document.getElementById('bil-' + type);
+				let index = rows.children.length;
+				document.getElementById('bil-add-' + type).addEventListener('click', function () {
+					rows.insertAdjacentHTML('beforeend', document.getElementById('bil-' + type + '-template').innerHTML.replaceAll('__INDEX__', String(index++)));
+				});
+				rows.addEventListener('click', function (event) {
+					if (event.target.matches('.bil-remove-' + type)) event.target.closest('.bil-' + type + '-row').remove();
+				});
+			}
 		})();
 		</script>
 		<?php
@@ -368,8 +428,14 @@ final class BIL_WP_Football {
 			update_post_meta( $id, 'bil_team_level', $level );
 		}
 		update_post_meta( $id, '_bil_team_spond', sanitize_text_field( wp_unslash( $_POST['bil_spond'] ?? '' ) ) );
-		if ( isset( $_POST['bil_fotball_url'] ) && is_string( $_POST['bil_fotball_url'] ) ) {
-			update_post_meta( $id, 'bil_team_fotball_url', self::fotball_url( wp_unslash( $_POST['bil_fotball_url'] ) ) );
+		if ( isset( $_POST['bil_fotball_links_present'] ) ) {
+			$raw  = wp_unslash( $_POST['bil_fotball_links'] ?? array() );
+			$rows = self::fotball_links( $raw );
+			if ( is_array( $raw ) && count( $rows ) === count( $raw ) ) {
+				update_post_meta( $id, 'bil_team_fotball_links', wp_slash( $rows ) );
+			} else {
+				add_filter( 'redirect_post_location', static fn( $url ) => add_query_arg( 'bil_fotball_invalid', '1', $url ) );
+			}
 		}
 		foreach ( array( 'coaches', 'managers', 'training' ) as $key ) {
 			$value = wp_unslash( $_POST[ 'bil_' . $key ] ?? array() );
