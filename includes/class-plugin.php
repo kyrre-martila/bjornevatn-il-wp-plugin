@@ -36,8 +36,8 @@ final class BIL_WP_Plugin {
 
 	/** Expose only opted-in contact details to Etch templates. */
 	public static function etch_user_contact( array $data, int $user_id ): array {
-		$public = '1' === (string) get_user_meta( $user_id, 'bil_public_contact', true );
-		$user   = $public ? get_userdata( $user_id ) : false;
+		$public      = '1' === (string) get_user_meta( $user_id, 'bil_public_contact', true );
+		$user        = $public ? get_userdata( $user_id ) : false;
 		$data['bil'] = array(
 			'publicContact' => $public && false !== $user,
 			'phone'         => $user ? (string) get_user_meta( $user_id, 'bil_phone', true ) : '',
