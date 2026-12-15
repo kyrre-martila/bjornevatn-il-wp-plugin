@@ -20,6 +20,7 @@ final class EtchUserContactTest extends \PHPUnit\Framework\TestCase {
 			update_user_meta( $id, 'bil_public_contact', '0' );
 			$this->assertSame( $base + array( 'bil' => $hidden ), BIL_WP_Plugin::etch_user_contact( $base, $id ) );
 		} finally {
+			require_once ABSPATH . 'wp-admin/includes/user.php';
 			wp_delete_user( $id );
 		}
 	}
