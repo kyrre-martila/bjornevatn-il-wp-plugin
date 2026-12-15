@@ -20,6 +20,7 @@ final class BIL_WP_Plugin {
 	public static function boot(): void {
 		// Only implemented modules may register hooks. No automatic discovery.
 		BIL_WP_Admin::register();
+		add_filter( 'etch/dynamic_data/user', array( self::class, 'etch_user_contact' ), 10, 2 );
 		add_filter( 'woocommerce_get_breadcrumb', array( self::class, 'shop_breadcrumb' ) );
 		add_action(
 			'init',
@@ -31,6 +32,18 @@ final class BIL_WP_Plugin {
 				}
 			}
 		);
+	}
+
+	/** Expose only opted-in contact details to Etch templates. */
+	public static function etch_user_contact( array $data, int $user_id ): array {
+		$public      = '1' === (string) get_user_meta( $user_id, 'bil_public_contact', true );
+		$user        = $public ? get_userdata( $user_id ) : false;
+		$data['bil'] = array(
+			'publicContact' => $public && false !== $user,
+			'phone'         => $user ? (string) get_user_meta( $user_id, 'bil_phone', true ) : '',
+			'email'         => $user ? $user->user_email : '',
+		);
+		return $data;
 	}
 
 	/** Include the shop in native product and category breadcrumbs. */
