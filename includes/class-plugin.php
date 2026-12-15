@@ -41,7 +41,7 @@ final class BIL_WP_Plugin {
 		$data['bil'] = array(
 			'publicContact' => $public && false !== $user,
 			'phone'         => $user ? (string) get_user_meta( $user_id, 'bil_phone', true ) : '',
-			'email'         => $user ? $user->user_email : '',
+			'email'         => $user ? sanitize_email( (string) get_user_meta( $user_id, 'bil_contact_email', true ) ) : '',
 		);
 		return $data;
 	}

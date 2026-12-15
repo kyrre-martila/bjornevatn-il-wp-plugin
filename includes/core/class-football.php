@@ -10,7 +10,7 @@ final class BIL_WP_Football {
 	public static function register(): void {
 		self::register_matches();
 		add_action( 'add_meta_boxes', array( self::class, 'hide_raw_meta_box' ), 99 );
-		foreach ( array( 'phone', 'photo', 'public_contact' ) as $field ) {
+		foreach ( array( 'phone', 'photo', 'public_contact', 'contact_email' ) as $field ) {
 			register_meta(
 				'user',
 				'bil_' . $field,
@@ -18,7 +18,7 @@ final class BIL_WP_Football {
 					'type'              => 'photo' === $field ? 'integer' : ( 'public_contact' === $field ? 'boolean' : 'string' ),
 					'single'            => true,
 					'show_in_rest'      => false,
-					'sanitize_callback' => 'photo' === $field ? 'absint' : ( 'public_contact' === $field ? 'rest_sanitize_boolean' : 'sanitize_text_field' ),
+					'sanitize_callback' => 'photo' === $field ? 'absint' : ( 'public_contact' === $field ? 'rest_sanitize_boolean' : ( 'contact_email' === $field ? 'sanitize_email' : 'sanitize_text_field' ) ),
 					'auth_callback'     => static fn( $allowed, $key, $id ) => current_user_can( 'edit_user', $id ),
 				)
 			);
@@ -533,8 +533,9 @@ final class BIL_WP_Football {
 		wp_nonce_field( 'bil_profile_save', 'bil_profile_nonce' );
 		echo '<h2>Klubbopplysninger</h2><table class="form-table">';
 		foreach ( array(
-			'phone' => 'Telefon',
-			'photo' => 'Profilbilde (medie-ID)',
+			'phone'         => 'Telefon',
+			'contact_email' => 'Offentlig kontakt-e-post',
+			'photo'         => 'Profilbilde (medie-ID)',
 		) as $key => $label ) {
 			echo '<tr><th><label for="bil_' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td><input class="regular-text" id="bil_' . esc_attr( $key ) . '" name="bil_' . esc_attr( $key ) . '" value="' . esc_attr( get_user_meta( $user->ID, 'bil_' . $key, true ) ) . '"></td></tr>';
 		}
@@ -581,6 +582,9 @@ final class BIL_WP_Football {
 		foreach ( array( 'phone', 'photo' ) as $key ) {
 			$value = sanitize_text_field( wp_unslash( $_POST[ 'bil_' . $key ] ?? '' ) );
 			update_user_meta( $id, 'bil_' . $key, 'photo' === $key ? absint( $value ) : $value );
+		}
+		if ( isset( $_POST['bil_contact_email'] ) && is_string( $_POST['bil_contact_email'] ) ) {
+			update_user_meta( $id, 'bil_contact_email', sanitize_email( wp_unslash( $_POST['bil_contact_email'] ) ) );
 		}
 		update_user_meta( $id, 'bil_public_contact', isset( $_POST['bil_public_contact'] ) ? '1' : '0' );
 		foreach ( array( 'coaches', 'managers' ) as $key ) {
