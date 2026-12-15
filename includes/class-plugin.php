@@ -21,6 +21,7 @@ final class BIL_WP_Plugin {
 		// Only implemented modules may register hooks. No automatic discovery.
 		BIL_WP_Admin::register();
 		add_filter( 'etch/dynamic_data/user', array( self::class, 'etch_user_contact' ), 10, 2 );
+		add_filter( 'etch/dynamic_data/post', array( self::class, 'etch_product_data' ), 20, 2 );
 		add_filter( 'woocommerce_get_breadcrumb', array( self::class, 'shop_breadcrumb' ) );
 		add_action(
 			'init',
@@ -42,6 +43,25 @@ final class BIL_WP_Plugin {
 			'publicContact' => $public && false !== $user,
 			'phone'         => $user ? (string) get_user_meta( $user_id, 'bil_phone', true ) : '',
 			'email'         => $user ? sanitize_email( (string) get_user_meta( $user_id, 'bil_contact_email', true ) ) : '',
+		);
+		return $data;
+	}
+
+	/** Expose native WooCommerce product information to Etch templates. */
+	public static function etch_product_data( array $data, int $post_id ): array {
+		if ( 'product' !== get_post_type( $post_id ) || ! function_exists( 'wc_get_product' ) ) {
+			return $data;
+		}
+
+		$product = wc_get_product( $post_id );
+		if ( ! $product ) {
+			return $data;
+		}
+
+		$data['bil']['product'] = array(
+			'placeholder_url' => wc_placeholder_img_src( 'woocommerce_single' ),
+			'is_virtual'      => $product->is_virtual(),
+			'manages_stock'   => $product->managing_stock(),
 		);
 		return $data;
 	}
