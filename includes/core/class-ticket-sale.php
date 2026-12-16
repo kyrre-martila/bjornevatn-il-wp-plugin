@@ -80,29 +80,20 @@ final class BIL_WP_Ticket_Sale {
 	}
 
 	/**
-	 * Ordinary voluntary refund cutoff: ten 24-hour days after payment, or the
-	 * first ticketed match covered by this season starting at/after payment.
-	 * All comparisons use real Unix timestamps, with season dates in site timezone.
+	 * The caller must resolve the first eligible match from the dedicated ticketed
+	 * match post type. Null means that the authoritative query found no match,
+	 * never that the source was unavailable. The cutoff is an exclusive UTC instant.
 	 */
-	public static function season_refund_deadline( int $paid_at, int $year, string $valid_until ): ?int {
-		if ( $paid_at <= 0 || $year < 2000 || $year > 9999 || ! post_type_exists( 'bil_match' ) ) {
+	public static function season_refund_deadline( int $paid_at, ?int $first_ticketed_kickoff ): ?int {
+		if ( $paid_at <= 0 || ( null !== $first_ticketed_kickoff && $first_ticketed_kickoff < $paid_at ) ) {
 			return null;
 		}
-		$expiry = DateTimeImmutable::createFromFormat( '!Y-m-d', $valid_until, wp_timezone() );
-		if ( ! $expiry || $expiry->format( 'Y-m-d' ) !== $valid_until ) {
-			return null;
-		}
-		$start    = new DateTimeImmutable( $year . '-01-01 00:00:00', wp_timezone() );
-		$end      = new DateTimeImmutable( $year . '-12-31 23:59:59', wp_timezone() );
 		$deadline = $paid_at + 10 * DAY_IN_SECONDS;
-		$from     = max( $paid_at, $start->getTimestamp() );
-		$until    = min( $deadline, $end->getTimestamp(), $expiry->setTime( 23, 59, 59 )->getTimestamp() );
-		$kickoff  = BIL_WP_Football::first_ticketed_kickoff( $from, $until );
-		return null === $kickoff ? $deadline : min( $deadline, $kickoff );
+		return null === $first_ticketed_kickoff ? $deadline : min( $deadline, $first_ticketed_kickoff );
 	}
 
-	public static function season_refund_allowed( int $paid_at, int $year, string $valid_until, int $now ): bool {
-		$deadline = self::season_refund_deadline( $paid_at, $year, $valid_until );
+	public static function season_refund_allowed( int $paid_at, ?int $first_ticketed_kickoff, int $now ): bool {
+		$deadline = self::season_refund_deadline( $paid_at, $first_ticketed_kickoff );
 		return null !== $deadline && $now >= $paid_at && $now < $deadline;
 	}
 }

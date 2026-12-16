@@ -232,18 +232,6 @@ final class BIL_WP_Football {
 				)
 			);
 		}
-		register_post_meta(
-			'bil_match',
-			'bil_match_ticketed',
-			array(
-				'type'              => 'boolean',
-				'single'            => true,
-				'default'           => false,
-				'show_in_rest'      => true,
-				'sanitize_callback' => 'rest_sanitize_boolean',
-				'auth_callback'     => static fn( $allowed, $key, $id ) => current_user_can( 'edit_post', $id ),
-			)
-		);
 		add_action(
 			'add_meta_boxes_bil_match',
 			static function () {
@@ -298,48 +286,11 @@ final class BIL_WP_Football {
 			}
 			echo '</p>';
 		}
-		echo '<input type="hidden" name="bil_match_ticketed_present" value="1">';
-		echo '<p><label><input type="checkbox" name="bil_match_ticketed" value="1"' . checked( get_post_meta( $post->ID, 'bil_match_ticketed', true ), '1', false ) . '> ' . esc_html__( 'Billettkamp – sesongkort gjelder', 'bjornevatn-il' ) . '</label></p>';
-	}
-
-	/** Earliest explicitly ticketed match in an inclusive UTC timestamp window. */
-	public static function first_ticketed_kickoff( int $from, int $until ): ?int {
-		if ( $from <= 0 || $until < $from ) {
-			return null;
-		}
-		$query = new WP_Query(
-			array(
-				'post_type'      => 'bil_match',
-				'post_status'    => 'publish',
-				'fields'         => 'ids',
-				'posts_per_page' => 1,
-				'no_found_rows'  => true,
-				'meta_key'       => 'bil_match_start',
-				'orderby'        => array( 'meta_value_num' => 'ASC', 'ID' => 'ASC' ),
-				'meta_query'     => array(
-					array(
-						'key'     => 'bil_match_ticketed',
-						'value'   => '1',
-						'compare' => '=',
-					),
-					array(
-						'key'     => 'bil_match_start',
-						'value'   => array( $from, $until ),
-						'compare' => 'BETWEEN',
-						'type'    => 'NUMERIC',
-					),
-				),
-			)
-		);
-		return $query->posts ? (int) get_post_meta( $query->posts[0], 'bil_match_start', true ) : null;
 	}
 
 	public static function save_match( int $id ): void {
 		if ( ! current_user_can( 'edit_post', $id ) || wp_is_post_revision( $id ) || wp_is_post_autosave( $id ) || ! isset( $_POST['bil_match_nonce'] ) || ! is_string( $_POST['bil_match_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['bil_match_nonce'] ) ), 'bil_match_save' ) ) {
 			return;
-		}
-		if ( isset( $_POST['bil_match_ticketed_present'] ) && '1' === $_POST['bil_match_ticketed_present'] ) {
-			update_post_meta( $id, 'bil_match_ticketed', isset( $_POST['bil_match_ticketed'] ) && '1' === $_POST['bil_match_ticketed'] ? 1 : 0 );
 		}
 		foreach ( self::match_fields() as $key => $label ) {
 			$name = 'bil_match_' . $key;
