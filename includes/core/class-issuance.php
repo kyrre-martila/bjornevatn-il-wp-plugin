@@ -226,4 +226,60 @@ final class BIL_WP_Issuance {
 			$wpdb->suppress_errors( $previous );
 		}
 	}
+
+	/**
+	 * Apply only monotonic, order-scoped invalidation. Review blocks credentials
+	 * until explicit holder allocation; revoked is terminal.
+	 * @return array|WP_Error Counts of changed states, excluding repeated events.
+	 */
+	public static function invalidate_order( int $order_id, string $all, array $line_states ) {
+		$error = new WP_Error( 'bil_invalidation_failed', __( 'Billettstatus kunne ikke oppdateres.', 'bjornevatn-il' ) );
+		if ( $order_id <= 0 || ! BIL_WP_Installer::ready() || ! in_array( $all, array( '', 'review', 'revoked' ), true ) ) {
+			return $error;
+		}
+		foreach ( $line_states as $item_id => $state ) {
+			if ( ! is_int( $item_id ) || $item_id <= 0 || ! in_array( $state, array( 'review', 'revoked' ), true ) ) {
+				return $error;
+			}
+		}
+		global $wpdb;
+		$table    = BIL_WP_Entitlements::table();
+		$previous = $wpdb->suppress_errors( true );
+		$started  = false;
+		$changed  = array( 'review' => 0, 'revoked' => 0 );
+		try {
+			if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+				return $error;
+			}
+			$started = true;
+			$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT id, order_item_id, state FROM %i WHERE order_id = %d ORDER BY id FOR UPDATE', $table, $order_id ), ARRAY_A );
+			if ( '' !== $wpdb->last_error || ! is_array( $rows ) ) {
+				return $error;
+			}
+			foreach ( $rows as $row ) {
+				$target = $line_states[ (int) $row['order_item_id'] ] ?? $all;
+				if ( 'revoked' === $all ) {
+					$target = 'revoked';
+				}
+				if ( '' === $target || 'revoked' === $row['state'] || $target === $row['state'] ) {
+					continue;
+				}
+				if ( ! in_array( $row['state'], array( 'pending', 'active', 'review' ), true ) ||
+					1 !== $wpdb->query( $wpdb->prepare( 'UPDATE %i SET state = %s, updated_at = %s WHERE id = %d AND order_id = %d', $table, $target, gmdate( 'Y-m-d H:i:s' ), (int) $row['id'], $order_id ) ) ) {
+					return $error;
+				}
+				++$changed[ $target ];
+			}
+			if ( false === $wpdb->query( 'COMMIT' ) ) {
+				return $error;
+			}
+			$started = false;
+			return $changed;
+		} finally {
+			if ( $started ) {
+				$wpdb->query( 'ROLLBACK' );
+			}
+			$wpdb->suppress_errors( $previous );
+		}
+	}
 }

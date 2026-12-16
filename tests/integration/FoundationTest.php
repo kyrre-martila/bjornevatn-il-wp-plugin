@@ -485,6 +485,46 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_refund_plan_does_not_guess_holder_identity(): void {
+        $quantities = [41 => 2, 42 => 1, 43 => 0];
+        $plan = static fn($refunds) => BIL_WP_Paid_Season_Orders::refund_plan($quantities, $refunds);
+        self::assertSame(['all' => '', 'lines' => [41 => 'review']], $plan([['unallocated' => false, 'items' => [41 => 1]]]));
+        self::assertSame(['all' => '', 'lines' => [41 => 'revoked', 42 => 'revoked']], $plan([
+            ['unallocated' => false, 'items' => [41 => 1, 42 => 1]],
+            ['unallocated' => false, 'items' => [41 => 1]],
+        ]));
+        self::assertSame(['all' => '', 'lines' => [43 => 'review']], $plan([['unallocated' => false, 'items' => [43 => 1]]]));
+        self::assertSame(['all' => 'review', 'lines' => []], $plan([['unallocated' => true, 'items' => []]]));
+        self::assertSame(['all' => 'review', 'lines' => [42 => 'revoked']], $plan([['unallocated' => true, 'items' => [42 => 1]]]));
+        self::assertSame(['all' => '', 'lines' => [41 => 'review']], $plan([['unallocated' => false, 'items' => [41 => 3]]]));
+        self::assertFalse(has_action('woocommerce_order_refunded', [BIL_WP_Paid_Season_Orders::class, 'invalidation_event']));
+    }
+
+    public function test_invalidation_is_order_scoped_monotonic_and_idempotent(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $line = $this->synthetic_ticket_line();
+        $other = $this->synthetic_ticket_line();
+        $table = BIL_WP_Entitlements::table();
+        try {
+            $ids = BIL_WP_Issuance::reserve($line);
+            $other_ids = BIL_WP_Issuance::reserve($other);
+            self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
+            self::assertTrue(BIL_WP_Issuance::activate_order($other['order_id'], $other_ids));
+            self::assertSame(['review' => 2, 'revoked' => 0], BIL_WP_Issuance::invalidate_order($line['order_id'], '', [$line['order_item_id'] => 'review']));
+            self::assertNull(BIL_WP_Issuance::credential_for($ids[0]));
+            self::assertFalse(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
+            self::assertSame(['review' => 0, 'revoked' => 0], BIL_WP_Issuance::invalidate_order($line['order_id'], 'review', []));
+            self::assertSame(['review' => 0, 'revoked' => 2], BIL_WP_Issuance::invalidate_order($line['order_id'], 'revoked', []));
+            self::assertSame(['review' => 0, 'revoked' => 0], BIL_WP_Issuance::invalidate_order($line['order_id'], 'review', []));
+            self::assertSame('revoked', $wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id = %d', $table, $ids[0])));
+            self::assertSame('active', $wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id = %d', $table, $other_ids[0])));
+        } finally {
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+            $wpdb->delete($table, ['order_id' => $other['order_id']]);
+        }
+    }
+
     public function test_holder_name_length_limit(): void {
         $name = 'Kristoffer Alexander Willumsen';
         self::assertSame(30, mb_strlen($name));
