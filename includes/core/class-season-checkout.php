@@ -83,7 +83,7 @@ final class BIL_WP_Season_Checkout {
 				<?php for ( $slot = 1; $slot <= BIL_WP_Ticket_Sale::MAX_HOLDERS; ++$slot ) : ?>
 					<label>
 						<?php /* translators: %d: holder slot. */ printf( esc_html__( 'Fullt navn – kort %d', 'bjornevatn-il' ), (int) $slot ); ?>
-						<input type="text" name="bil_holders[]" maxlength="200" <?php echo 1 === $slot ? 'required' : ''; ?>>
+						<input type="text" name="bil_holders[]" maxlength="<?php echo esc_attr( (string) BIL_WP_Ticket_Sale::MAX_HOLDER_NAME_LENGTH ); ?>" <?php echo 1 === $slot ? 'required' : ''; ?>>
 					</label>
 				<?php endfor; ?>
 			</fieldset>
@@ -135,7 +135,7 @@ final class BIL_WP_Season_Checkout {
 	}
 
 	private static function invalid_message(): string {
-		return __( 'Kontroller sesong, antall og navn. Du kan kjøpe opptil fem sesongkort per ordre. Legg eventuelt kortene i handlekurven på nytt.', 'bjornevatn-il' );
+		return __( 'Kontroller sesong, antall og navn (maks 30 tegn per navn). Du kan kjøpe opptil fem sesongkort per ordre. Legg eventuelt kortene i handlekurven på nytt.', 'bjornevatn-il' );
 	}
 
 	public static function validate_add( bool $passed, int $product_id, $quantity ): bool {
@@ -207,7 +207,7 @@ final class BIL_WP_Season_Checkout {
 		if ( ! self::valid_line( $line ) || ! self::cart_valid() ) {
 			throw new Exception( self::invalid_message() );
 		}
-		$item->add_meta_data( '_bil_ticket_snapshot', $line[ self::SNAPSHOT ], true );
+		$item->add_meta_data( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, $line[ self::SNAPSHOT ], true );
 		$item->add_meta_data( __( 'Sesong', 'bjornevatn-il' ), $line[ self::SNAPSHOT ]['season_year'], true );
 	}
 }

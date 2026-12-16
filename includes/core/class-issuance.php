@@ -50,7 +50,7 @@ final class BIL_WP_Issuance {
 	}
 
 	/** Validate a server-owned, immutable order-line snapshot, not request data. */
-	private static function normalize( array $snapshot ): ?array {
+	public static function normalize( array $snapshot ): ?array {
 		$required = array( 'order_id', 'order_item_id', 'quantity', 'holders', 'ticket_type', 'match_id', 'season_year', 'valid_until' );
 		if ( count( $snapshot ) !== count( $required ) || array_diff( $required, array_keys( $snapshot ) ) ) {
 			return null;
@@ -165,6 +165,60 @@ final class BIL_WP_Issuance {
 			return $ids;
 		} catch ( Throwable $error ) {
 			return new WP_Error( 'bil_issuance_failed', __( 'Billettene kunne ikke utstedes. Prøv igjen.', 'bjornevatn-il' ) );
+		} finally {
+			if ( $started ) {
+				$wpdb->query( 'ROLLBACK' );
+			}
+			$wpdb->suppress_errors( $previous );
+		}
+	}
+
+	/** Stable printable serial; the database ID is unique, not a scan credential. */
+	public static function season_number( int $year, int $id ): ?string {
+		return $year >= 2000 && $year <= 9999 && $id > 0 ? sprintf( 'BIL-%d-%04d', $year, $id ) : null;
+	}
+
+	/**
+	 * Activate the complete reserved order, never a partial set or revoked ticket.
+	 * Internal paid-order consumer only; refund/cancellation hooks must be completed
+	 * before this service is registered for live checkout.
+	 */
+	public static function activate_order( int $order_id, array $ids ): bool {
+		if ( $order_id <= 0 || ! $ids || count( $ids ) > BIL_WP_Ticket_Sale::MAX_HOLDERS || ! BIL_WP_Installer::ready() || null === self::key() ) {
+			return false;
+		}
+		foreach ( $ids as $id ) {
+			if ( ! is_int( $id ) || $id <= 0 ) {
+				return false;
+			}
+		}
+		sort( $ids, SORT_NUMERIC );
+		global $wpdb;
+		$table    = BIL_WP_Entitlements::table();
+		$previous = $wpdb->suppress_errors( true );
+		$started  = false;
+		try {
+			if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+				return false;
+			}
+			$started = true;
+			$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT id, state FROM %i WHERE order_id = %d ORDER BY id FOR UPDATE', $table, $order_id ), ARRAY_A );
+			if ( '' !== $wpdb->last_error || ! is_array( $rows ) || $ids !== array_map( 'intval', array_column( $rows, 'id' ) ) ) {
+				return false;
+			}
+			foreach ( $rows as $row ) {
+				if ( ! in_array( $row['state'], array( 'pending', 'active' ), true ) ) {
+					return false;
+				}
+			}
+			if ( false === $wpdb->query( $wpdb->prepare( 'UPDATE %i SET state = %s, updated_at = %s WHERE order_id = %d AND state = %s', $table, 'active', gmdate( 'Y-m-d H:i:s' ), $order_id, 'pending' ) ) ) {
+				return false;
+			}
+			if ( false === $wpdb->query( 'COMMIT' ) ) {
+				return false;
+			}
+			$started = false;
+			return true;
 		} finally {
 			if ( $started ) {
 				$wpdb->query( 'ROLLBACK' );

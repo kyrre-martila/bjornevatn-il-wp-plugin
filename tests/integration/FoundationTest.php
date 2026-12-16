@@ -458,6 +458,42 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_paid_order_activation_requires_complete_set_and_never_reactivates_revoked(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $line = $this->synthetic_ticket_line();
+        $table = BIL_WP_Entitlements::table();
+        try {
+            $ids = BIL_WP_Issuance::reserve($line);
+            self::assertCount(2, $ids);
+            $states = static fn() => $wpdb->get_col($wpdb->prepare('SELECT state FROM %i WHERE order_id = %d ORDER BY id', $table, $line['order_id']));
+            self::assertFalse(BIL_WP_Issuance::activate_order($line['order_id'], [$ids[0]]));
+            self::assertFalse(BIL_WP_Issuance::activate_order($line['order_id'], [$ids[0], $ids[0]]));
+            self::assertSame(['pending', 'pending'], $states());
+            self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
+            self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], array_reverse($ids)));
+            self::assertSame(['active', 'active'], $states());
+            $wpdb->update($table, ['state' => 'revoked'], ['id' => $ids[0]]);
+            self::assertFalse(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
+            self::assertSame(['revoked', 'active'], $states());
+            self::assertNotSame(BIL_WP_Issuance::season_number(2027, $ids[0]), BIL_WP_Issuance::season_number(2027, $ids[1]));
+            self::assertSame('BIL-2027-0001', BIL_WP_Issuance::season_number(2027, 1));
+            self::assertSame('BIL-2027-10000', BIL_WP_Issuance::season_number(2027, 10000));
+            self::assertFalse(has_action('woocommerce_payment_complete', [BIL_WP_Paid_Season_Orders::class, 'payment_complete']));
+        } finally {
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+        }
+    }
+
+    public function test_holder_name_length_limit(): void {
+        $name = 'Kristoffer Alexander Willumsen';
+        self::assertSame(30, mb_strlen($name));
+        self::assertSame([$name], BIL_WP_Ticket_Sale::normalize_holders(1, [$name]));
+        self::assertNull(BIL_WP_Ticket_Sale::normalize_holders(1, [$name . 'a']));
+        self::assertSame([str_repeat('Ø', 30)], BIL_WP_Ticket_Sale::normalize_holders(1, [str_repeat('Ø', 30)]));
+        self::assertNull(BIL_WP_Ticket_Sale::normalize_holders(1, [str_repeat('Ø', 31)]));
+    }
+
     public function test_issuance_rejects_invalid_input_and_rolls_back_partial_failure(): void {
         global $wpdb;
         self::assertTrue(BIL_WP_Installer::install());

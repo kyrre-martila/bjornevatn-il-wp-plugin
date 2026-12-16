@@ -6,6 +6,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class BIL_WP_Ticket_Sale {
 	public const MAX_HOLDERS = 5;
+	public const MAX_HOLDER_NAME_LENGTH = 30;
+	public const ORDER_SNAPSHOT_META = '_bil_ticket_snapshot';
 
 	/** Configured product ID is never inferred from its name or SKU. */
 	public static function season_product_id(): int {
@@ -40,11 +42,11 @@ final class BIL_WP_Ticket_Sale {
 			return null;
 		}
 		foreach ( $names as $index => $name ) {
-			if ( ! is_string( $name ) || strlen( $name ) > 800 ) {
+			if ( ! is_string( $name ) || strlen( $name ) > 4 * self::MAX_HOLDER_NAME_LENGTH ) {
 				return null;
 			}
 			$name = sanitize_text_field( $name );
-			if ( '' === $name || mb_strlen( $name, 'UTF-8' ) > 200 ) {
+			if ( '' === $name || mb_strlen( $name, 'UTF-8' ) > self::MAX_HOLDER_NAME_LENGTH ) {
 				return null;
 			}
 			$names[ $index ] = $name;
