@@ -1,11 +1,11 @@
 <?php
-/** Ordered, idempotent foundation migrations. No legacy import or domain tables. */
+/** Ordered, idempotent foundation migrations. No legacy import. */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 final class BIL_WP_Installer {
-	public const SCHEMA_VERSION  = 4;
+	public const SCHEMA_VERSION  = 5;
 	private static bool $running = false;
 
 	public static function lock_name(): string {
@@ -90,6 +90,7 @@ final class BIL_WP_Installer {
 							BIL_WP_Positions::install_defaults();
 						},
 						4 => array( BIL_WP_Football::class, 'migrate_fotball_links' ),
+						5 => array( BIL_WP_Entitlements::class, 'install' ),
 					);
 					foreach ( $migrations as $target => $migration ) {
 						if ( $target <= $version ) {

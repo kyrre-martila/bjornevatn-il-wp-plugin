@@ -30,7 +30,7 @@ final class FoundationTest extends TestCase {
         self::assertFalse(BIL_WP_Installer::ready());
         self::assertTrue(BIL_WP_Installer::install());
         self::assertTrue(BIL_WP_Installer::ready());
-        self::assertSame(4, (int) get_option('bil_schema_version'));
+        self::assertSame(5, (int) get_option('bil_schema_version'));
         self::assertNotSame(BIL_WP_VERSION, (string) get_option('bil_schema_version'));
         self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Synthetic club']));
         self::assertTrue(BIL_WP_Installer::install());
@@ -66,7 +66,7 @@ final class FoundationTest extends TestCase {
         add_role('administrator', 'Administrator', ['read' => true, 'manage_options' => true]);
         self::assertTrue(BIL_WP_Installer::install());
         self::assertSame(['club_name' => 'Preserve completed step'], get_option('bil_settings'));
-        self::assertSame(4, (int) get_option('bil_schema_version'));
+        self::assertSame(5, (int) get_option('bil_schema_version'));
     }
 
     public function test_unknown_future_schema_never_downgrades_or_writes(): void {
@@ -230,7 +230,7 @@ final class FoundationTest extends TestCase {
         $html = ob_get_clean();
         self::assertStringNotContainsString('<script>alert(1)</script>', $html);
         self::assertStringContainsString(BIL_WP_VERSION, $html);
-        self::assertStringContainsString('4 / 4', $html);
+        self::assertStringContainsString('5 / 5', $html);
         self::assertStringContainsString('Verv: Aktiv', $html);
         self::assertStringContainsString('Sponsorer: Aktiv', $html);
         self::assertStringContainsString('Ikke installert; ikke påkrevd', $html);
@@ -346,6 +346,67 @@ final class FoundationTest extends TestCase {
         } finally {
             remove_filter('wp_redirect', $redirect);
         }
+    }
+
+    public function test_entitlement_schema_upgrade_and_database_uniqueness(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $table = BIL_WP_Entitlements::table();
+        self::assertTrue(BIL_WP_Entitlements::schema_valid());
+        $order = wp_rand(1000000, 999999999);
+        $row = [
+            'order_id' => $order,
+            'order_item_id' => $order,
+            'holder_index' => 1,
+            'holder_name' => 'Synthetic Same Name',
+            'ticket_type' => 'season',
+            'season_year' => 2027,
+            'valid_until' => '2027-12-31',
+            'state' => 'pending',
+            'token_hash' => hash('sha256', random_bytes(32)),
+            'created_at' => '2026-12-01 12:00:00',
+            'updated_at' => '2026-12-01 12:00:00',
+        ];
+        $old = $wpdb->suppress_errors(true);
+        try {
+            self::assertSame(1, $wpdb->insert($table, $row));
+            // Same holder name is allowed in another paid slot.
+            $second = array_replace($row, ['holder_index' => 2, 'token_hash' => hash('sha256', random_bytes(32))]);
+            self::assertSame(1, $wpdb->insert($table, $second));
+            self::assertFalse($wpdb->insert($table, array_replace($row, ['token_hash' => hash('sha256', random_bytes(32))])));
+            self::assertFalse($wpdb->insert($table, array_replace($row, ['holder_index' => 3])));
+            // Upgrade/retry is nondestructive, including already existing rows.
+            update_option('bil_schema_version', 4);
+            self::assertTrue(BIL_WP_Installer::install());
+            self::assertSame(5, (int) get_option('bil_schema_version'));
+            self::assertSame(2, (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE order_id = %d', $table, $order)));
+        } finally {
+            $wpdb->delete($table, ['order_id' => $order]);
+            $wpdb->suppress_errors($old);
+        }
+    }
+
+    public function test_entitlement_migration_failure_does_not_checkpoint_and_can_retry(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        update_option('bil_schema_version', 4);
+        // Deterministic DDL failure, isolated to the disposable WordPress test database.
+        $fail = static function ($query) {
+            return str_starts_with($query, 'CREATE TABLE IF NOT EXISTS') && str_contains($query, 'bil_entitlements') ? 'invalid synthetic DDL' : $query;
+        };
+        $old = $wpdb->suppress_errors(true);
+        add_filter('query', $fail);
+        try {
+            self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+            self::assertSame(4, (int) get_option('bil_schema_version'));
+            self::assertFalse(BIL_WP_Installer::ready());
+        } finally {
+            remove_filter('query', $fail);
+            $wpdb->suppress_errors($old);
+        }
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertTrue(BIL_WP_Entitlements::schema_valid());
+        self::assertTrue(BIL_WP_Installer::ready());
     }
 
     public function test_season_windows_overlap_gap_and_new_year_without_rollover(): void {
