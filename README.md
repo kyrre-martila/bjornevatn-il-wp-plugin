@@ -2,7 +2,7 @@
 
 Modular foundation for a clean WordPress installation. Core installation, separate capabilities, Norwegian overview/settings/diagnostics and release tooling are implemented. The plugin works without WooCommerce.
 
-Native team and match post types are implemented. Sponsors and user-linked club positions are implemented, including administrative ordering. Ticketing, season passes, admission and rental are not implemented. Old 0.1.0 code is quarantined for reference and omitted from releases. No products, tickets, artifacts or imports are created. There is no 0.1.0 compatibility or data migration.
+Native team and match post types are implemented. Sponsors and user-linked club positions are implemented, including administrative ordering. Season sale-window configuration is implemented; ticket issuance, WooCommerce sales, admission and rental are not enabled. Old 0.1.0 code is quarantined for reference and omitted from releases. No products, tickets, artifacts or imports are created. There is no 0.1.0 compatibility or data migration.
 
 ## Installation
 
@@ -12,7 +12,7 @@ Requirements: PHP 8.3+, WordPress 7.0+, MySQL 8.4+ or MariaDB 10.11+, single sit
 2. Upload `dist/bjornevatn-il-wp-plugin-0.4.1.zip` through WordPress Plugins → Add New → Upload Plugin and activate.
 3. Open **Bjørnevatn IL → Diagnostikk**. Plugin version 0.4.1 and installed schema 3 should appear.
 4. After upgrading, if schema 3 is not installed, use **Fullfør installasjon / prøv igjen** in Diagnostics. If installation failed, correct database/runtime access and use **Fullfør installasjon / prøv igjen**. Settings writes stay blocked until installation completes.
-5. Under **Innstillinger**, set the club name. Assign dedicated club roles deliberately through WordPress user administration; do not give inspectors administrator access.
+5. Under **Innstillinger**, set the club name and optionally configure up to two season years with inclusive sale start/end dates and a validity end date. Overlapping date windows are supported; empty rows disable that season. The settings use the site's local calendar date, not a calendar-year rollover. The ticket checkout module remains unregistered until issuance is implemented. Assign dedicated club roles deliberately through WordPress user administration; do not give inspectors administrator access.
 
 No live website deployment is part of this release. Deactivation and plugin deletion have no data-erasure handler. See [installation and recovery](https://github.com/kyrre-martila/bjornevatn-il-wp-plugin/blob/main/docs/INSTALLATION.md) before future upgrades. The root `LICENSE` applies to foundation code; third-party reference code retains its own licenses in the repository and is not included in the ZIP.
 
@@ -37,7 +37,7 @@ Node 24 is used for developer JS checks. Composer dependencies are locked develo
 
 The PHP integration suite loads real WordPress and exercises options, roles, object mapping, hooks, database locks and activation. It is not a WooCommerce checkout or mobile camera suite. Manually dispatched CI executes tests on every PHP/WordPress matrix cell and smoke-installs the built ZIP. `npm run lint` uses ESLint for maintained tooling and syntax checks only for quarantined scanner assets.
 
-`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only nine PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
+`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only ten PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
 
 ## Project documentation
 

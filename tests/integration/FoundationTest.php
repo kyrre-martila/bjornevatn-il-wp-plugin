@@ -348,6 +348,84 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_season_windows_overlap_gap_and_new_year_without_rollover(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        $first = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-11-30', 'valid_until' => '2027-12-31'];
+        $next = ['year' => '2028', 'sale_start' => '2027-11-15', 'sale_end' => '2028-08-31', 'valid_until' => '2028-12-31'];
+        self::assertSame([], BIL_WP_Seasons::available_years('2026-12-01'));
+        self::assertSame([$first, $next], BIL_WP_Seasons::normalize([$next, $first]));
+        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [$first, $next]]));
+        foreach ([
+            '2026-11-30' => [],
+            '2026-12-01' => [2027],
+            '2027-01-01' => [2027],
+            '2027-11-14' => [2027],
+            '2027-11-15' => [2027, 2028],
+            '2027-11-30' => [2027, 2028],
+            '2027-12-01' => [2028],
+            '2028-08-31' => [2028],
+            '2028-09-01' => [],
+        ] as $date => $expected) {
+            self::assertSame($expected, BIL_WP_Seasons::available_years($date), $date);
+        }
+        self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Edited club']));
+        self::assertSame([$first, $next], BIL_WP_Seasons::configured());
+        $next['sale_start'] = '2027-12-05';
+        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [$first, $next]]));
+        self::assertSame([], BIL_WP_Seasons::available_years('2027-12-01'));
+        self::assertSame([2028], BIL_WP_Seasons::available_years('2027-12-05'));
+        update_option('bil_settings', ['seasons' => [$first, $first]]);
+        self::assertSame([], BIL_WP_Seasons::available_years('2027-01-01'));
+    }
+
+    public function test_season_settings_reject_invalid_shapes_and_dates(): void {
+        $row = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-08-31', 'valid_until' => '2027-12-31'];
+        foreach ([
+            'invalid', [$row, $row], [$row, $row, $row],
+            [array_replace($row, ['sale_start' => '2027-02-29'])],
+            [array_replace($row, ['sale_end' => '2026-11-30'])],
+            [array_replace($row, ['valid_until' => '2027-08-30'])],
+            [array_replace($row, ['year' => ['2027']])],
+            [array_replace($row, ['sale_start' => ''])],
+            [array_replace($row, ['year' => '2027<script>'])],
+        ] as $invalid) {
+            self::assertNull(BIL_WP_Seasons::normalize($invalid));
+        }
+        self::assertSame([], BIL_WP_Seasons::normalize([array_fill_keys(array_keys($row), '')]));
+    }
+
+    public function test_season_settings_admin_save_is_atomic_on_invalid_input(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_settings');
+        $row = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-08-31', 'valid_until' => '2027-12-31'];
+        $_POST = ['club_name' => 'Synthetic club', 'seasons' => [$row]];
+        $redirect = static function ($location) { throw new RuntimeException($location, 302); };
+        add_filter('wp_redirect', $redirect);
+        try {
+            try {
+                BIL_WP_Admin::save();
+                self::fail('Expected redirect');
+            } catch (RuntimeException $error) {
+                self::assertSame(302, $error->getCode());
+            }
+            self::assertSame([$row], BIL_WP_Seasons::configured());
+            $_POST['club_name'] = 'Must not be saved';
+            $_POST['seasons'][0]['sale_end'] = 'not a date';
+            try {
+                BIL_WP_Admin::save();
+                self::fail('Invalid settings accepted');
+            } catch (RuntimeException $error) {
+                self::assertSame(400, $error->getCode());
+            }
+            self::assertSame('Synthetic club', get_option('bil_settings')['club_name']);
+            self::assertSame([$row], BIL_WP_Seasons::configured());
+        } finally {
+            remove_filter('wp_redirect', $redirect);
+        }
+    }
+
     public function test_team_fotball_links(): void {
         BIL_WP_Football::register();
         $team = wp_insert_post(['post_type' => 'bil_team', 'post_status' => 'publish', 'post_title' => 'URL fixture']);

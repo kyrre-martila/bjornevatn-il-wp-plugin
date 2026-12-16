@@ -52,12 +52,36 @@ final class BIL_WP_Admin {
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_save_settings">';
 			wp_nonce_field( 'bil_save_settings' );
 			echo '<p><label for="bil-club-name">' . esc_html__( 'Klubbnavn', 'bjornevatn-il' ) . '</label> <input id="bil-club-name" name="club_name" maxlength="120" required value="' . esc_attr( $settings['club_name'] ?? '' ) . '"></p>';
+			self::season_fields();
 			submit_button( __( 'Lagre innstillinger', 'bjornevatn-il' ) );
 			echo '</form>';
 		} else {
 			echo '<p>' . esc_html__( 'Fullfør installasjonen under Diagnostikk først.', 'bjornevatn-il' ) . '</p>';
 		}
 		echo '</div>';
+	}
+
+	private static function season_fields(): void {
+		$seasons = BIL_WP_Seasons::configured();
+		$fields  = array(
+			'year'        => __( 'Sesongår', 'bjornevatn-il' ),
+			'sale_start'  => __( 'Salgsstart', 'bjornevatn-il' ),
+			'sale_end'    => __( 'Siste salgsdato', 'bjornevatn-il' ),
+			'valid_until' => __( 'Gyldig til', 'bjornevatn-il' ),
+		);
+		echo '<h2>' . esc_html__( 'Sesongkort', 'bjornevatn-il' ) . '</h2><p>' . esc_html__( 'Legg inn opptil to sesonger. Begge salgsdatoene er inklusive i nettstedets tidssone. La hele raden stå tom for en ubrukt sesong. Sesongkortsalg via pluginet er foreløpig ikke implementert.', 'bjornevatn-il' ) . '</p>';
+		for ( $index = 0; $index < 2; ++$index ) {
+			/* translators: %d: season row number. */
+			echo '<fieldset><legend>' . esc_html( sprintf( __( 'Sesong %d', 'bjornevatn-il' ), $index + 1 ) ) . '</legend>';
+			foreach ( $fields as $key => $label ) {
+				$id = 'bil-season-' . $index . '-' . $key;
+				echo '<p><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label> ';
+				echo '<input id="' . esc_attr( $id ) . '" name="' . esc_attr( 'seasons[' . $index . '][' . $key . ']' ) . '" type="' . esc_attr( 'year' === $key ? 'number' : 'date' ) . '" value="' . esc_attr( $seasons[ $index ][ $key ] ?? '' ) . '"' . ( 'year' === $key ? ' min="2000" max="9999" step="1"' : '' ) . '></p>';
+			}
+			echo '</fieldset>';
+		}
+		$active = BIL_WP_Seasons::available_years();
+		echo '<p><strong>' . esc_html__( 'Sesonger innenfor salgsperioden:', 'bjornevatn-il' ) . '</strong> ' . esc_html( $active ? implode( ', ', $active ) : __( 'Ingen – nye sesongkort kommer snart!', 'bjornevatn-il' ) ) . '</p>';
 	}
 
 	public static function diagnostics(): void {
@@ -121,7 +145,17 @@ final class BIL_WP_Admin {
 		if ( '' === $name || strlen( $name ) > 120 ) {
 			wp_die( esc_html__( 'Klubbnavnet må være mellom 1 og 120 byte.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
-		self::finish( BIL_WP_Installer::save_settings( array( 'club_name' => $name ) ), 'bil-settings' );
+		$settings = array( 'club_name' => $name );
+		if ( isset( $_POST['seasons'] ) ) {
+			// Exact shape, allowed characters, real dates, ordering and unique years are validated by normalize().
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$seasons = BIL_WP_Seasons::normalize( wp_unslash( $_POST['seasons'] ) );
+			if ( null === $seasons ) {
+				wp_die( esc_html__( 'Kontroller sesongår og salgsdatoer. Fyll ut hele raden, bruk unike årstall og sørg for at salgsstart, salgsslutt og gyldighet er i riktig rekkefølge.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+			}
+			$settings['seasons'] = $seasons;
+		}
+		self::finish( BIL_WP_Installer::save_settings( $settings ), 'bil-settings' );
 	}
 
 	private static function require_post(): void {

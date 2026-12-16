@@ -123,6 +123,10 @@ final class BIL_WP_Installer {
 					return new WP_Error( 'bil_schema_unavailable', __( 'Skriving er sperret til installasjonen er fullført.', 'bjornevatn-il' ) );
 				}
 				$previous = get_option( 'bil_settings' );
+				if ( ! is_array( $previous ) ) {
+					return new WP_Error( 'bil_settings_failed', __( 'Innstillingene kunne ikke lagres.', 'bjornevatn-il' ) );
+				}
+				$settings = array_replace( $previous, $settings );
 				if ( $previous !== $settings && ! update_option( 'bil_settings', $settings, false ) ) {
 					return new WP_Error( 'bil_settings_failed', __( 'Innstillingene kunne ikke lagres.', 'bjornevatn-il' ) );
 				}
