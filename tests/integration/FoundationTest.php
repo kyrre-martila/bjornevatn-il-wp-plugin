@@ -543,6 +543,29 @@ final class FoundationTest extends TestCase {
         self::assertFalse(BIL_WP_Ticket_Sale::is_season_product_candidate(123)); // WooCommerce absent.
     }
 
+    public function test_classic_season_form_selection_rejects_invalid_payloads(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [
+            ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-11-30', 'valid_until' => '2027-12-31'],
+        ]]));
+        $date = '2027-01-01';
+        $parse = static fn($year, $quantity, $names) => BIL_WP_Season_Checkout::parse_selection($year, $quantity, $names, $date);
+        $valid = $parse('2027', '2', ['Synthetic Person', 'Synthetic Person', '', '', '']);
+        self::assertSame(['Synthetic Person', 'Synthetic Person'], $valid['holders']);
+        self::assertSame('2027-12-31', $valid['valid_until']);
+        foreach ([
+            ['2027', 2, ['One']], ['2027', 1, ['One', 'Extra']],
+            ['2027', 6, array_fill(0, 6, 'Name')], ['2027', 0, []],
+            ['2027', '1.5', ['Name']], ['2027', 1, [1 => 'Name']],
+            [['2027'], 1, ['Name']], ['2027<script>', 1, ['Name']],
+            ['2028', 1, ['Name']], ['2027', 1, [['Name']]],
+        ] as [$year, $quantity, $names]) {
+            self::assertNull($parse($year, $quantity, $names));
+        }
+        self::assertNull(BIL_WP_Season_Checkout::parse_selection('2027', 1, ['Name'], '2027-12-01'));
+        self::assertFalse(has_filter('woocommerce_add_to_cart_validation', [BIL_WP_Season_Checkout::class, 'validate_add']));
+    }
+
     public function test_season_product_setting_survives_other_settings_and_rejects_unknown_product(): void {
         self::assertTrue(BIL_WP_Installer::install());
         self::assertTrue(BIL_WP_Installer::save_settings(['season_product_id' => 123]));
