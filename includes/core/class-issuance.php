@@ -60,19 +60,9 @@ final class BIL_WP_Issuance {
 				return null;
 			}
 		}
-		$names = $snapshot['holders'];
-		if ( $snapshot['quantity'] > 5 || ! is_array( $names ) || ! array_is_list( $names ) || count( $names ) !== $snapshot['quantity'] ) {
+		$names = BIL_WP_Ticket_Sale::normalize_holders( $snapshot['quantity'], $snapshot['holders'] );
+		if ( null === $names ) {
 			return null;
-		}
-		foreach ( $names as $index => $name ) {
-			if ( ! is_string( $name ) || strlen( $name ) > 800 ) {
-				return null;
-			}
-			$name = sanitize_text_field( $name );
-			if ( '' === $name || mb_strlen( $name, 'UTF-8' ) > 200 ) {
-				return null;
-			}
-			$names[ $index ] = $name;
 		}
 		if ( 'season' === $snapshot['ticket_type'] ) {
 			$year  = $snapshot['season_year'];

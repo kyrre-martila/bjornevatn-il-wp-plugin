@@ -14,7 +14,8 @@ assert first == archive.read_bytes(), 'Build is not byte reproducible'
 with ZipFile(archive) as package:
     assert package.testzip() is None
     names = package.namelist()
-    assert len(names) == 14
+    assert len(names) == 15
+    assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-sale.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-issuance.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-entitlements.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-seasons.php' in names
@@ -24,4 +25,4 @@ with ZipFile(archive) as package:
         assert name.startswith('bjornevatn-il-wp-plugin/')
         assert not any(part in name.split('/') for part in ['tests', 'fixtures', 'vendor', 'lib', 'assets', 'tools', '.git'])
     assert b'GNU GENERAL PUBLIC LICENSE' in package.read('bjornevatn-il-wp-plugin/LICENSE')
-print('ZIP: 14 allowlisted files, valid license, no dev/legacy files; byte reproducibility passed.')
+print('ZIP: 15 allowlisted files, valid license, no dev/legacy files; byte reproducibility passed.')

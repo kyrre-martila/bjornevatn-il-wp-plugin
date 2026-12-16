@@ -54,17 +54,21 @@ final class BIL_WP_Seasons {
 	}
 
 	/** Inclusive local calendar dates, with no automatic rollover at New Year. */
-	public static function available_years( ?string $date = null ): array {
+	public static function available( ?string $date = null ): array {
 		$date = $date ?? current_datetime()->format( 'Y-m-d' );
 		if ( ! self::valid_date( $date ) ) {
 			return array();
 		}
-		$years = array();
+		$available = array();
 		foreach ( self::configured() as $season ) {
 			if ( $season['sale_start'] <= $date && $date <= $season['sale_end'] ) {
-				$years[] = (int) $season['year'];
+				$available[] = $season;
 			}
 		}
-		return $years;
+		return $available;
+	}
+
+	public static function available_years( ?string $date = null ): array {
+		return array_map( static fn ( array $season ): int => (int) $season['year'], self::available( $date ) );
 	}
 }

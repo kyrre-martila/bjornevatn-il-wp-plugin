@@ -8,7 +8,7 @@ import hashlib
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     'bjornevatn-il-wp-plugin.php', 'includes/class-plugin.php',
-    'includes/core/class-capabilities.php', 'includes/core/class-installer.php', 'includes/core/class-seasons.php', 'includes/core/class-entitlements.php', 'includes/core/class-issuance.php',
+    'includes/core/class-capabilities.php', 'includes/core/class-installer.php', 'includes/core/class-seasons.php', 'includes/core/class-entitlements.php', 'includes/core/class-issuance.php', 'includes/core/class-ticket-sale.php',
     'includes/core/class-sponsors.php', 'includes/core/class-positions.php',
     'includes/core/class-football.php', 'includes/admin/class-admin.php', 'includes/admin/class-ordering.php', 'README.md', 'LICENSE',
 ]

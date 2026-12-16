@@ -521,6 +521,50 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_season_purchase_selection_and_snapshot_follow_configured_windows(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        $first = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-11-30', 'valid_until' => '2027-12-31'];
+        $next = ['year' => '2028', 'sale_start' => '2027-11-15', 'sale_end' => '2028-08-31', 'valid_until' => '2028-12-31'];
+        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [$first, $next]]));
+        self::assertSame(['years' => [], 'default_year' => null, 'show_picker' => false, 'in_window' => false], BIL_WP_Ticket_Sale::season_selection('2026-11-30'));
+        self::assertSame(['years' => [2027], 'default_year' => 2027, 'show_picker' => false, 'in_window' => true], BIL_WP_Ticket_Sale::season_selection('2027-01-01'));
+        self::assertSame(['years' => [2027, 2028], 'default_year' => 2028, 'show_picker' => true, 'in_window' => true], BIL_WP_Ticket_Sale::season_selection('2027-11-15'));
+        self::assertSame(['years' => [2028], 'default_year' => 2028, 'show_picker' => false, 'in_window' => true], BIL_WP_Ticket_Sale::season_selection('2027-12-01'));
+        $snapshot = BIL_WP_Ticket_Sale::season_snapshot(2027, 2, ['Synthetic Same', 'Synthetic Same'], '2027-11-30');
+        self::assertSame([
+            'ticket_type' => 'season', 'quantity' => 2, 'holders' => ['Synthetic Same', 'Synthetic Same'],
+            'match_id' => null, 'season_year' => 2027, 'valid_until' => '2027-12-31',
+        ], $snapshot);
+        self::assertNull(BIL_WP_Ticket_Sale::season_snapshot(2027, 2, ['Synthetic Same', 'Synthetic Same'], '2027-12-01'));
+        self::assertNull(BIL_WP_Ticket_Sale::season_snapshot(2028, 2, ['Only one'], '2027-12-01'));
+        self::assertNull(BIL_WP_Ticket_Sale::season_snapshot(2028, 6, array_fill(0, 6, 'Synthetic'), '2027-12-01'));
+        self::assertNull(BIL_WP_Ticket_Sale::season_snapshot(2028, 1, [' '], '2027-12-01'));
+        self::assertNull(BIL_WP_Ticket_Sale::season_snapshot(2028, 1, [['invalid']], '2027-12-01'));
+        self::assertFalse(BIL_WP_Ticket_Sale::is_season_product_candidate(123)); // WooCommerce absent.
+    }
+
+    public function test_season_product_setting_survives_other_settings_and_rejects_unknown_product(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertTrue(BIL_WP_Installer::save_settings(['season_product_id' => 123]));
+        self::assertSame(123, BIL_WP_Ticket_Sale::season_product_id());
+        self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Changed club']));
+        self::assertSame(123, BIL_WP_Ticket_Sale::season_product_id());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_settings');
+        foreach (['456', ['456'], '-1'] as $invalid) {
+            $_POST = ['club_name' => 'Must not be saved', 'season_product_id' => $invalid];
+            try {
+                BIL_WP_Admin::save();
+                self::fail('Invalid product accepted');
+            } catch (RuntimeException $error) {
+                self::assertSame(400, $error->getCode());
+            }
+            self::assertSame(123, BIL_WP_Ticket_Sale::season_product_id());
+            self::assertSame('Changed club', get_option('bil_settings')['club_name']);
+        }
+    }
+
     public function test_season_windows_overlap_gap_and_new_year_without_rollover(): void {
         self::assertTrue(BIL_WP_Installer::install());
         $first = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-11-30', 'valid_until' => '2027-12-31'];

@@ -23,6 +23,8 @@ Schema 6 adds a random 256-bit installation credential key in the non-autoloaded
 
 The internal reservation accepts a validated immutable paid-order-line snapshot, checks one to five named slots, reserves all slots transactionally, and rejects conflicting replays. It returns pending IDs, never activates or revokes them. Call only outside another transaction; failures return fixed errors and may be retried. No payment or public HTTP hook calls this service yet; future adapters must verify WooCommerce payment status, order ownership, sale eligibility and refund state before invoking it, and enforce the order-wide holder limit.
 
+The optional `bil_settings.season_product_id` refers to one existing simple WooCommerce product; no product or price is created or changed. If WooCommerce is absent the setting is preserved, and no product selector is shown. Shared selection returns zero, one or two available years, defaulting to the newest in an overlap. The internal sale snapshot validates the year and exact named quantity and captures the configured validity date. Checkout remains unregistered.
+
 ## Concurrency and failure
 
 Installation and all implemented settings writes use the same database-scoped, blog-specific `GET_LOCK(name, 0)` advisory lock. Only the acquiring connection releases it in `finally`. A competing installer/write returns a busy error without changing state. A lost connection releases the lock at the database; no time-based lease can be stolen from a still-running migration. A nested installer is refused. Database accounts must support `GET_LOCK`/`RELEASE_LOCK`; disabled functions/proxies that cannot maintain a single connection are unsupported.
