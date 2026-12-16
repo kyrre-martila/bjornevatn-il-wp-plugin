@@ -5,8 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 final class BIL_WP_Ticket_PDF {
-	private const PT_PER_MM = 72 / 25.4;
-	private const NAVY = array( 7 / 255, 26 / 255, 80 / 255 );
+	private const FONT_FILE = 'bil-ticket-font.ttf';
 
 	private static function error( string $code ): WP_Error {
 		return new WP_Error( $code, __( 'Sesongkortet kunne ikke genereres.', 'bjornevatn-il' ) );
@@ -33,6 +32,7 @@ final class BIL_WP_Ticket_PDF {
 			return self::error( 'bil_pdf_ticket_invalid' );
 		}
 
+		$font_dir = null;
 		try {
 			if ( ! self::load_runtime() ) {
 				return self::error( 'bil_pdf_runtime_missing' );
@@ -41,32 +41,52 @@ final class BIL_WP_Ticket_PDF {
 			if ( ! is_readable( $background ) ) {
 				return self::error( 'bil_pdf_background_missing' );
 			}
-			$options = new Dompdf\Options();
-			$options->setIsRemoteEnabled( false );
-			$options->setIsPhpEnabled( false );
-			$options->setIsJavascriptEnabled( false );
-			$options->setIsFontSubsettingEnabled( true );
-			$options->setChroot( array( BIL_WP_DIR . 'assets/tickets', BIL_WP_DIR . 'runtime/vendor' ) );
-			$document = new Dompdf\Dompdf( $options );
-			$document->setPaper( array( 0, 0, 175 * self::PT_PER_MM, 100 * self::PT_PER_MM ) );
-			$canvas = $document->getCanvas();
-			$font   = $document->getFontMetrics()->getFont( 'DejaVu Sans', 'bold_italic' );
-			if ( ! is_string( $font ) || '' === $font ) {
+			// tFPDF generates font metrics on demand. Use a private per-render directory
+			// to avoid concurrent writes to the plugin's bundled font/cache files.
+			$candidate = rtrim( sys_get_temp_dir(), DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR . 'bil-pdf-' . bin2hex( random_bytes( 16 ) );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Private temporary directory, not WP uploads.
+			if ( ! mkdir( $candidate, 0700 ) ) {
 				return self::error( 'bil_pdf_font_missing' );
 			}
-			foreach ( mb_str_split( $names[0], 1, 'UTF-8' ) as $character ) {
-				if ( ! $canvas->font_supports_char( $font, $character ) ) {
-					return self::error( 'bil_pdf_font_character' );
-				}
+			$font_dir = $candidate;
+			if ( ! self::prepare_font( $font_dir ) ) {
+				return self::error( 'bil_pdf_font_missing' );
 			}
-			// Approved 175 x 100 mm background and positions, using point units.
-			$canvas->image( $background, 0, 0, 175 * self::PT_PER_MM, 100 * self::PT_PER_MM );
-			self::draw_text( $canvas, $font, (string) $row['season_year'], 39, 64.7, 42, 45, true );
-			self::draw_text( $canvas, $font, $names[0], 12, 87, 26, 96, false );
-			self::draw_qr( $canvas, $credential );
-			self::draw_text( $canvas, $font, $number, 143.5, 72, 15, 43, true );
-			$pdf = $canvas->output( array( 'compress' => 1 ) );
-			if ( ! is_string( $pdf ) || ! str_starts_with( $pdf, '%PDF-' ) || 1 !== $canvas->get_page_count() ) {
+			$document = new class( 'L', 'mm', array( 100, 175 ) ) extends tFPDF {
+				public function use_font_directory( string $directory ): void {
+					$this->fontpath = $directory . DIRECTORY_SEPARATOR;
+				}
+
+				/** tFPDF's subset engine uses a BMP glyph-width table. */
+				public function supports_text( string $text ): bool {
+					$widths = $this->CurrentFont['cw'];
+					foreach ( mb_str_split( $text, 1, 'UTF-8' ) as $character ) {
+						$code = mb_ord( $character, 'UTF-8' );
+						if ( false === $code || $code <= 0 || $code > 65535 || ! isset( $widths[ $code * 2 + 1 ] ) ||
+							( "\x00" === $widths[ $code * 2 ] && "\x00" === $widths[ $code * 2 + 1 ] ) ) {
+							return false;
+						}
+					}
+					return true;
+				}
+			};
+			$document->use_font_directory( $font_dir );
+			$document->SetMargins( 0, 0, 0 );
+			$document->SetAutoPageBreak( false );
+			$document->AddPage();
+			$document->AddFont( 'BIL', 'BI', self::FONT_FILE, true );
+			$document->SetFont( 'BIL', 'BI', 26 );
+			if ( ! $document->supports_text( $names[0] ) ) {
+				return self::error( 'bil_pdf_font_character' );
+			}
+			// Same approved coordinates in native millimetres, no HTML or CSS renderer.
+			$document->Image( $background, 0, 0, 175, 100, 'PNG' );
+			self::draw_text( $document, (string) $row['season_year'], 39, 64.7, 42, 45, true );
+			self::draw_text( $document, $names[0], 12, 87, 26, 96, false );
+			self::draw_qr( $document, $credential );
+			self::draw_text( $document, $number, 143.5, 72, 15, 43, true );
+			$pdf = $document->Output( 'S' );
+			if ( ! is_string( $pdf ) || ! str_starts_with( $pdf, '%PDF-' ) || 1 !== $document->PageNo() ) {
 				return self::error( 'bil_pdf_render_failed' );
 			}
 			// Recheck the active state and credential after document generation.
@@ -76,7 +96,40 @@ final class BIL_WP_Ticket_PDF {
 		} catch ( Throwable $error ) {
 			// Do not log personal names, credentials, generated PDF or library exception text.
 			return self::error( 'bil_pdf_render_failed' );
+		} finally {
+			if ( null !== $font_dir ) {
+				self::remove_font_directory( $font_dir );
+			}
 		}
+	}
+
+	/** Local font metrics only; no ticket content or credentials are written here. */
+	private static function prepare_font( string $directory ): bool {
+		$source = BIL_WP_DIR . 'runtime/vendor/setasign/tfpdf/font/unifont/DejaVuSans-BoldOblique.ttf';
+		if ( ! is_readable( $source ) || ( defined( '_SYSTEM_TTFONTS' ) && file_exists( constant( '_SYSTEM_TTFONTS' ) . self::FONT_FILE ) ) ) {
+			return false;
+		}
+		// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations -- Local private temporary data, never WP uploads.
+		return mkdir( $directory . '/unifont', 0700 ) && copy( $source, $directory . '/unifont/' . self::FONT_FILE );
+		// phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations
+	}
+
+	private static function remove_font_directory( string $directory ): void {
+		// Only the four known files tFPDF creates inside this request's private directory.
+		// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations
+		foreach ( array( self::FONT_FILE, 'bil-ticket-font.mtx.php', 'bil-ticket-font.cw.dat', 'bil-ticket-font.cw127.php' ) as $file ) {
+			$path = $directory . '/unifont/' . $file;
+			if ( is_file( $path ) ) {
+				unlink( $path );
+			}
+		}
+		if ( is_dir( $directory . '/unifont' ) ) {
+			rmdir( $directory . '/unifont' );
+		}
+		if ( is_dir( $directory ) ) {
+			rmdir( $directory );
+		}
+		// phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations
 	}
 
 	/** Use only the reviewed runtime, never the quarantined legacy vendor tree. */
@@ -87,12 +140,12 @@ final class BIL_WP_Ticket_PDF {
 		}
 		$metadata = require $root . '/composer/installed.php';
 		$versions = $metadata['versions'] ?? array();
-		if ( '3.1.6' !== ltrim( $versions['dompdf/dompdf']['pretty_version'] ?? '', 'v' ) ||
+		if ( '1.33' !== ltrim( $versions['setasign/tfpdf']['pretty_version'] ?? '', 'v' ) ||
 			'6.0.1' !== ltrim( $versions['chillerlan/php-qrcode']['pretty_version'] ?? '', 'v' ) ) {
 			return false;
 		}
 		require_once $root . '/autoload.php';
-		foreach ( array( Dompdf\Dompdf::class, Dompdf\Options::class, chillerlan\QRCode\QRCode::class, chillerlan\QRCode\QROptions::class ) as $class ) {
+		foreach ( array( tFPDF::class, TTFontFile::class, chillerlan\QRCode\QRCode::class, chillerlan\QRCode\QROptions::class ) as $class ) {
 			if ( ! class_exists( $class ) ) {
 				return false;
 			}
@@ -106,26 +159,25 @@ final class BIL_WP_Ticket_PDF {
 	}
 
 	/** Scale text by actual font width; never clip or silently remove holder names. */
-	private static function draw_text( Dompdf\Canvas $canvas, string $font, string $text, float $x, float $baseline, float $max_size, float $max_width, bool $center ): void {
-		$limit = $max_width * self::PT_PER_MM;
-		$width = $canvas->get_text_width( $text, $font, $max_size );
+	private static function draw_text( tFPDF $document, string $text, float $x, float $baseline, float $max_size, float $max_width, bool $center ): void {
+		$document->SetFontSize( $max_size );
+		$width = $document->GetStringWidth( $text );
 		if ( $width <= 0 ) {
 			throw new RuntimeException( 'invalid_text_width' );
 		}
-		$size = min( $max_size, floor( $max_size * $limit / $width * 4 ) / 4 );
-		if ( $size < 10 || $canvas->get_text_width( $text, $font, $size ) > $limit ) {
+		$size = min( $max_size, floor( $max_size * $max_width / $width * 4 ) / 4 );
+		$document->SetFontSize( $size );
+		$width = $document->GetStringWidth( $text );
+		if ( $size < 10 || $width > $max_width ) {
 			throw new RuntimeException( 'ticket_text_does_not_fit' );
 		}
-		$left = $x * self::PT_PER_MM;
-		if ( $center ) {
-			$left -= $canvas->get_text_width( $text, $font, $size ) / 2;
-		}
-		$top = $baseline * self::PT_PER_MM - $canvas->get_font_baseline( $font, $size );
-		$canvas->text( $left, $top, $text, $font, $size, self::NAVY );
+		$left = $center ? $x - $width / 2 : $x;
+		$document->SetTextColor( 7, 26, 80 );
+		$document->Text( $left, $baseline, $text );
 	}
 
 	/** Draw a standards-encoded vector QR, including a four-module quiet zone. */
-	private static function draw_qr( Dompdf\Canvas $canvas, string $credential ): void {
+	private static function draw_qr( tFPDF $document, string $credential ): void {
 		$options = new chillerlan\QRCode\QROptions(
 			array(
 				'eccLevel'      => 'M',
@@ -138,18 +190,20 @@ final class BIL_WP_Ticket_PDF {
 		if ( $count < 29 || $count > 65 ) {
 			throw new RuntimeException( 'invalid_qr_matrix' );
 		}
-		$side = 43 * self::PT_PER_MM;
-		$left = 122 * self::PT_PER_MM;
-		$top  = 22.5 * self::PT_PER_MM;
+		$side = 43;
+		$left = 122;
+		$top  = 22.5;
 		$unit = $side / $count;
-		$canvas->filled_rectangle( $left, $top, $side, $side, array( 1, 1, 1 ) );
+		$document->SetFillColor( 255, 255, 255 );
+		$document->Rect( $left, $top, $side, $side, 'F' );
+		$document->SetFillColor( 0, 0, 0 );
 		foreach ( $matrix as $y => $row ) {
 			if ( count( $row ) !== $count ) {
 				throw new RuntimeException( 'invalid_qr_matrix' );
 			}
 			foreach ( $row as $x => $dark ) {
 				if ( $dark ) {
-					$canvas->filled_rectangle( $left + $x * $unit, $top + $y * $unit, $unit, $unit, array( 0, 0, 0 ) );
+					$document->Rect( $left + $x * $unit, $top + $y * $unit, $unit, $unit, 'F' );
 				}
 			}
 		}

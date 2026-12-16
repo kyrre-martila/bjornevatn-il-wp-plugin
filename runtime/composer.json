@@ -4,8 +4,10 @@
   "license": "GPL-2.0-or-later",
   "require": {
     "php": "~8.3.0 || ~8.4.0",
-    "dompdf/dompdf": "3.1.6",
-    "chillerlan/php-qrcode": "6.0.1"
+    "chillerlan/php-qrcode": "6.0.1",
+    "setasign/tfpdf": "1.33",
+    "ext-mbstring": "*",
+    "ext-zlib": "*"
   },
   "config": {
     "allow-plugins": false,
