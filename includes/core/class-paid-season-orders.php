@@ -13,6 +13,7 @@ final class BIL_WP_Paid_Season_Orders {
 		add_action( 'woocommerce_order_status_cancelled', array( self::class, 'invalidation_event' ) );
 		add_action( 'woocommerce_order_status_refunded', array( self::class, 'invalidation_event' ) );
 		add_action( 'woocommerce_order_refunded', array( self::class, 'invalidation_event' ) );
+		add_action( 'woocommerce_create_refund', array( self::class, 'guard_refund' ), 10, 2 );
 	}
 
 	public static function payment_complete( int $order_id ): void {
@@ -218,6 +219,57 @@ final class BIL_WP_Paid_Season_Orders {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof WC_Order ) {
 				$order->add_order_note( __( 'BIL: Billettstatus kunne ikke oppdateres etter kansellering/refusjon. Ordren må kontrolleres.', 'bjornevatn-il' ) );
+			}
+		}
+	}
+
+	/**
+	 * Ordinary WooCommerce refunds must pass policy before gateway payment refund.
+	 * Direct gateway refunds already made still need lifecycle invalidation, never
+	 * an attempt to undo a completed financial transaction.
+	 * An authorized exception workflow is required before enabling this adapter.
+	 */
+	public static function guard_refund( WC_Order_Refund $refund, array $args ): void {
+		$order = wc_get_order( $refund->get_parent_id() );
+		if ( ! $order instanceof WC_Order ) {
+			throw new Exception( __( 'Ordren kunne ikke kontrolleres før refusjon.', 'bjornevatn-il' ) );
+		}
+		$tickets = array();
+		foreach ( $order->get_items( 'line_item' ) as $item ) {
+			$snapshot = $item->get_meta( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, true, 'edit' );
+			if ( 'season' === ( is_array( $snapshot ) ? ( $snapshot['ticket_type'] ?? null ) : null ) ||
+				( $item->get_product_id() > 0 && $item->get_product_id() === BIL_WP_Ticket_Sale::season_product_id() ) ) {
+				$tickets[ $item->get_id() ] = $snapshot;
+			}
+		}
+		if ( ! $tickets ) {
+			return;
+		}
+		$affected    = array();
+		$allocated   = 0;
+		$unallocated = false;
+		foreach ( $refund->get_items( array( 'line_item', 'shipping', 'fee' ) ) as $item ) {
+			$item_id = absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) );
+			if ( ! $item_id ) {
+				$unallocated = true;
+			}
+			if ( array_key_exists( $item_id, $tickets ) ) {
+				$affected[ $item_id ] = $tickets[ $item_id ];
+			}
+			$allocated += - ( (float) $item->get_total() + (float) $item->get_total_tax() );
+		}
+		if ( $unallocated || 0.0 !== (float) wc_add_number_precision( (float) $refund->get_amount() - $allocated ) ) {
+			$affected = $tickets;
+		}
+		if ( ! $affected ) {
+			return; // Refund explicitly allocated to other products.
+		}
+		$paid = $order->get_date_paid( 'edit' );
+		$now  = time();
+		foreach ( $affected as $snapshot ) {
+			if ( ! $paid || ! is_array( $snapshot ) || ! is_int( $snapshot['season_year'] ?? null ) || ! is_string( $snapshot['valid_until'] ?? null ) ||
+				! BIL_WP_Ticket_Sale::season_refund_allowed( $paid->getTimestamp(), $snapshot['season_year'], $snapshot['valid_until'], $now ) ) {
+				throw new Exception( __( 'Refusjonsfristen for sesongkortet er utløpt eller kan ikke kontrolleres. Fristen er ti dager etter kjøpet, senest ved første billettkamp etter kjøpet.', 'bjornevatn-il' ) );
 			}
 		}
 	}

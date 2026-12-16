@@ -485,6 +485,39 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_season_refund_cutoff_is_first_ticketed_match_after_payment_or_ten_days(): void {
+        BIL_WP_Football::register();
+        $stamp = static fn($value) => (new DateTimeImmutable($value, wp_timezone()))->getTimestamp();
+        $paid = $stamp('2027-06-09 12:00');
+        $kickoff = $stamp('2027-06-12 16:00');
+        $ids = [];
+        try {
+            foreach ([
+                ['2027-06-06 16:00', true, 'publish'],
+                ['2027-06-10 18:00', false, 'publish'],
+                ['2027-06-11 18:00', true, 'draft'],
+                ['2027-06-15 18:00', true, 'publish'],
+                ['2027-06-12 16:00', true, 'publish'],
+            ] as [$date, $ticketed, $status]) {
+                $id = wp_insert_post(['post_type' => 'bil_match', 'post_status' => $status, 'post_title' => 'Synthetic match']);
+                $ids[] = $id;
+                update_post_meta($id, 'bil_match_start', $stamp($date));
+                update_post_meta($id, 'bil_match_ticketed', $ticketed ? 1 : 0);
+            }
+            self::assertSame($kickoff, BIL_WP_Ticket_Sale::season_refund_deadline($paid, 2027, '2027-12-31'));
+            self::assertTrue(BIL_WP_Ticket_Sale::season_refund_allowed($paid, 2027, '2027-12-31', $kickoff - 1));
+            self::assertFalse(BIL_WP_Ticket_Sale::season_refund_allowed($paid, 2027, '2027-12-31', $kickoff));
+            self::assertSame($paid + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::season_refund_deadline($paid, 2028, '2028-12-31'));
+            self::assertFalse(BIL_WP_Ticket_Sale::season_refund_allowed($paid, 2028, '2028-12-31', $paid + 10 * DAY_IN_SECONDS));
+            self::assertFalse(BIL_WP_Ticket_Sale::season_refund_allowed($paid, 2027, 'not a date', $paid));
+            self::assertFalse(has_action('woocommerce_create_refund', [BIL_WP_Paid_Season_Orders::class, 'guard_refund']));
+        } finally {
+            foreach ($ids as $id) {
+                wp_delete_post($id, true);
+            }
+        }
+    }
+
     public function test_refund_plan_does_not_guess_holder_identity(): void {
         $quantities = [41 => 2, 42 => 1, 43 => 0];
         $plan = static fn($refunds) => BIL_WP_Paid_Season_Orders::refund_plan($quantities, $refunds);
