@@ -15,6 +15,7 @@ final class BIL_WP_Plugin {
 		require_once __DIR__ . '/core/class-season-checkout.php';
 		require_once __DIR__ . '/core/class-paid-season-orders.php';
 		require_once __DIR__ . '/core/class-ticket-pdf.php';
+		require_once __DIR__ . '/core/class-ticket-account.php';
 		require_once __DIR__ . '/admin/class-admin.php';
 		require_once __DIR__ . '/admin/class-ordering.php';
 		require_once __DIR__ . '/core/class-football.php';

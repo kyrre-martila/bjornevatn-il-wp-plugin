@@ -154,7 +154,8 @@ final class BIL_WP_Paid_Season_Orders {
 		);
 	}
 
-	private static function order_refund_plan( WC_Order $order ): array {
+	/** Shared authoritative WooCommerce refund allocation for issuance and customer downloads. */
+	public static function order_refund_plan( WC_Order $order ): array {
 		if ( $order->has_status( array( 'cancelled', 'refunded' ) ) ||
 			( (float) $order->get_total() > 0 && (float) $order->get_remaining_refund_amount() <= 0 && $order->get_refunds() ) ) {
 			return array(

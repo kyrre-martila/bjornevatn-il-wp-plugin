@@ -458,6 +458,46 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_ticket_account_policy_blocks_non_active_and_refunded_tickets(): void {
+        $line = $this->synthetic_ticket_line();
+        $ticket = [
+            'order_id' => (string) $line['order_id'],
+            'order_item_id' => (string) $line['order_item_id'],
+            'holder_index' => '2',
+            'holder_name' => $line['holders'][1],
+            'season_year' => '2027',
+            'valid_until' => '2027-12-31',
+            'state' => 'active',
+        ];
+        $snapshot = $line;
+        unset($snapshot['order_id'], $snapshot['order_item_id']);
+        self::assertTrue(BIL_WP_Ticket_Account::snapshot_matches($ticket, $snapshot));
+        self::assertFalse(BIL_WP_Ticket_Account::snapshot_matches(array_replace($ticket, ['holder_index' => '3']), $snapshot));
+        self::assertFalse(BIL_WP_Ticket_Account::snapshot_matches(array_replace($ticket, ['holder_name' => 'Other holder']), $snapshot));
+        self::assertFalse(BIL_WP_Ticket_Account::snapshot_matches(array_replace($ticket, ['valid_until' => '2028-12-31']), $snapshot));
+        self::assertFalse(BIL_WP_Ticket_Account::snapshot_matches($ticket, $line));
+        $clear = ['all' => '', 'lines' => []];
+        $status = static fn(array $row, bool $paid = true, array $refund = ['all' => '', 'lines' => []], bool $valid = true, string $today = '2027-12-31') =>
+            BIL_WP_Ticket_Account::status_for($row, $paid, $refund, $valid, $today);
+        self::assertSame('active', $status($ticket));
+        self::assertSame('expired', $status($ticket, true, $clear, true, '2028-01-01'));
+        self::assertSame('unavailable', $status($ticket, false));
+        self::assertSame('unavailable', $status($ticket, true, $clear, false));
+        self::assertSame('review', $status($ticket, true, ['all' => 'review', 'lines' => []]));
+        self::assertSame('revoked', $status($ticket, true, ['all' => '', 'lines' => [$line['order_item_id'] => 'revoked']]));
+        self::assertSame('active', $status($ticket, true, ['all' => '', 'lines' => [$line['order_item_id'] + 1 => 'review']]));
+        foreach (['pending', 'review', 'revoked'] as $state) {
+            self::assertSame($state, $status(array_replace($ticket, ['state' => $state])));
+        }
+    }
+
+    public function test_ticket_account_is_dormant_and_denies_anonymous_download(): void {
+        self::assertFalse(has_action('admin_post_bil_download_ticket', [BIL_WP_Ticket_Account::class, 'download']));
+        self::assertFalse(has_action('woocommerce_account_bil-tickets_endpoint', [BIL_WP_Ticket_Account::class, 'render']));
+        wp_set_current_user(0);
+        self::assertWPError(BIL_WP_Ticket_Account::prepare_download(1), 'bil_ticket_access_denied');
+    }
+
     public function test_season_pdf_rejects_pending_and_revoked_entitlements(): void {
         global $wpdb;
         self::assertTrue(BIL_WP_Installer::install());
