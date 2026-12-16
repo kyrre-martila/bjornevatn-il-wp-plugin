@@ -30,7 +30,7 @@ final class FoundationTest extends TestCase {
         self::assertFalse(BIL_WP_Installer::ready());
         self::assertTrue(BIL_WP_Installer::install());
         self::assertTrue(BIL_WP_Installer::ready());
-        self::assertSame(5, (int) get_option('bil_schema_version'));
+        self::assertSame(6, (int) get_option('bil_schema_version'));
         self::assertNotSame(BIL_WP_VERSION, (string) get_option('bil_schema_version'));
         self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Synthetic club']));
         self::assertTrue(BIL_WP_Installer::install());
@@ -66,7 +66,7 @@ final class FoundationTest extends TestCase {
         add_role('administrator', 'Administrator', ['read' => true, 'manage_options' => true]);
         self::assertTrue(BIL_WP_Installer::install());
         self::assertSame(['club_name' => 'Preserve completed step'], get_option('bil_settings'));
-        self::assertSame(5, (int) get_option('bil_schema_version'));
+        self::assertSame(6, (int) get_option('bil_schema_version'));
     }
 
     public function test_unknown_future_schema_never_downgrades_or_writes(): void {
@@ -230,7 +230,7 @@ final class FoundationTest extends TestCase {
         $html = ob_get_clean();
         self::assertStringNotContainsString('<script>alert(1)</script>', $html);
         self::assertStringContainsString(BIL_WP_VERSION, $html);
-        self::assertStringContainsString('5 / 5', $html);
+        self::assertStringContainsString('6 / 6', $html);
         self::assertStringContainsString('Verv: Aktiv', $html);
         self::assertStringContainsString('Sponsorer: Aktiv', $html);
         self::assertStringContainsString('Ikke installert; ikke påkrevd', $html);
@@ -378,7 +378,7 @@ final class FoundationTest extends TestCase {
             // Upgrade/retry is nondestructive, including already existing rows.
             update_option('bil_schema_version', 4);
             self::assertTrue(BIL_WP_Installer::install());
-            self::assertSame(5, (int) get_option('bil_schema_version'));
+            self::assertSame(6, (int) get_option('bil_schema_version'));
             self::assertSame(2, (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE order_id = %d', $table, $order)));
         } finally {
             $wpdb->delete($table, ['order_id' => $order]);
@@ -407,6 +407,118 @@ final class FoundationTest extends TestCase {
         self::assertTrue(BIL_WP_Installer::install());
         self::assertTrue(BIL_WP_Entitlements::schema_valid());
         self::assertTrue(BIL_WP_Installer::ready());
+    }
+
+    private function synthetic_ticket_line(): array {
+        $id = wp_rand(1000000, 999999999);
+        return [
+            'order_id' => $id,
+            'order_item_id' => $id,
+            'quantity' => 2,
+            'holders' => ['Synthetic Same Name', 'Synthetic Same Name'],
+            'ticket_type' => 'season',
+            'match_id' => null,
+            'season_year' => 2027,
+            'valid_until' => '2027-12-31',
+        ];
+    }
+
+    public function test_pending_reservation_is_idempotent_and_credentials_are_stable(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $line = $this->synthetic_ticket_line();
+        $table = BIL_WP_Entitlements::table();
+        try {
+            $ids = BIL_WP_Issuance::reserve($line);
+            self::assertIsArray($ids);
+            self::assertCount(2, $ids);
+            self::assertNotSame($ids[0], $ids[1]);
+            self::assertSame($ids, BIL_WP_Issuance::reserve($line));
+            $token = BIL_WP_Issuance::credential_for($ids[0]);
+            self::assertMatchesRegularExpression('/^[A-Za-z0-9_-]{43}$/D', $token);
+            self::assertNotSame($token, BIL_WP_Issuance::credential_for($ids[1]));
+            $row = $wpdb->get_row($wpdb->prepare('SELECT token_hash, state FROM %i WHERE id = %d', $table, $ids[0]), ARRAY_A);
+            self::assertSame(hash('sha256', $token), $row['token_hash']);
+            self::assertSame('pending', $row['state']);
+            $wpdb->update($table, ['state' => 'revoked'], ['id' => $ids[0]]);
+            self::assertSame($ids, BIL_WP_Issuance::reserve($line));
+            self::assertSame('revoked', $wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id = %d', $table, $ids[0])));
+            self::assertNull(BIL_WP_Issuance::credential_for($ids[0]));
+            foreach ([
+                array_replace($line, ['holders' => ['Different name', 'Synthetic Same Name']]),
+                array_replace($line, ['quantity' => 1, 'holders' => ['Synthetic Same Name']]),
+                array_replace($line, ['quantity' => 3, 'holders' => ['Synthetic Same Name', 'Synthetic Same Name', 'Extra']]),
+                array_replace($line, ['valid_until' => '2028-12-31']),
+            ] as $conflict) {
+                self::assertWPError(BIL_WP_Issuance::reserve($conflict), 'bil_issuance_failed');
+            }
+            self::assertSame(2, (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE order_id = %d', $table, $line['order_id'])));
+        } finally {
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+        }
+    }
+
+    public function test_issuance_rejects_invalid_input_and_rolls_back_partial_failure(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $line = $this->synthetic_ticket_line();
+        $table = BIL_WP_Entitlements::table();
+        foreach ([
+            array_replace($line, ['quantity' => 6]),
+            array_replace($line, ['holders' => ['One']]),
+            array_replace($line, ['holders' => ['One', ['Invalid']]]),
+            array_replace($line, ['holders' => ['One', ' ']]),
+            array_replace($line, ['match_id' => 12]),
+            array_replace($line, ['valid_until' => '2027-02-29']),
+        ] as $invalid) {
+            self::assertWPError(BIL_WP_Issuance::reserve($invalid), 'bil_invalid_snapshot');
+        }
+        $inserts = 0;
+        $fail = static function ($query) use (&$inserts) {
+            if (str_starts_with($query, 'INSERT INTO') && str_contains($query, 'bil_entitlements') && ++$inserts === 2) {
+                return 'invalid synthetic DML';
+            }
+            return $query;
+        };
+        add_filter('query', $fail);
+        try {
+            self::assertWPError(BIL_WP_Issuance::reserve($line), 'bil_issuance_failed');
+        } finally {
+            remove_filter('query', $fail);
+        }
+        try {
+            self::assertSame(2, $inserts);
+            self::assertSame(0, (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE order_id = %d', $table, $line['order_id'])));
+            self::assertCount(2, BIL_WP_Issuance::reserve($line));
+        } finally {
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+        }
+    }
+
+    public function test_missing_credential_key_fails_closed_with_existing_entitlements(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $line = $this->synthetic_ticket_line();
+        $table = BIL_WP_Entitlements::table();
+        $key = get_option('bil_ticket_credential_key');
+        try {
+            $ids = BIL_WP_Issuance::reserve($line);
+            self::assertIsArray($ids);
+            $token = BIL_WP_Issuance::credential_for($ids[0]);
+            delete_option('bil_ticket_credential_key');
+            self::assertNull(BIL_WP_Issuance::credential_for($ids[0]));
+            self::assertWPError(BIL_WP_Issuance::reserve($line), 'bil_issuance_unavailable');
+            update_option('bil_schema_version', 5);
+            self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+            self::assertSame(5, (int) get_option('bil_schema_version'));
+            self::assertFalse(get_option('bil_ticket_credential_key'));
+            update_option('bil_ticket_credential_key', $key, false);
+            self::assertTrue(BIL_WP_Installer::install());
+            self::assertSame($token, BIL_WP_Issuance::credential_for($ids[0]));
+        } finally {
+            update_option('bil_ticket_credential_key', $key, false);
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+        }
     }
 
     public function test_season_windows_overlap_gap_and_new_year_without_rollover(): void {

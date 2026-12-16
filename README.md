@@ -2,7 +2,7 @@
 
 Modular foundation for a clean WordPress installation. Core installation, separate capabilities, Norwegian overview/settings/diagnostics and release tooling are implemented. The plugin works without WooCommerce.
 
-Native team and match post types are implemented. Sponsors and user-linked club positions are implemented, including administrative ordering. Season sale-window configuration and private entitlement table migration are implemented; ticket issuance, WooCommerce sales, admission and rental are not enabled. Old 0.1.0 code is quarantined for reference and omitted from releases. No products, tickets, artifacts or imports are created. There is no 0.1.0 compatibility or data migration.
+Native team and match post types are implemented. Sponsors and user-linked club positions are implemented, including administrative ordering. Season sale-window configuration and private entitlement table migration and internal pending-holder reservation are implemented; ticket issuance, WooCommerce sales, admission and rental are not enabled. Old 0.1.0 code is quarantined for reference and omitted from releases. No products, tickets, artifacts or imports are created. There is no 0.1.0 compatibility or data migration.
 
 ## Installation
 
@@ -37,7 +37,7 @@ Node 24 is used for developer JS checks. Composer dependencies are locked develo
 
 The PHP integration suite loads real WordPress and exercises options, roles, object mapping, hooks, database locks and activation. It is not a WooCommerce checkout or mobile camera suite. Manually dispatched CI executes tests on every PHP/WordPress matrix cell and smoke-installs the built ZIP. `npm run lint` uses ESLint for maintained tooling and syntax checks only for quarantined scanner assets.
 
-`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only eleven PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
+`python3 tools/build.py` produces an allowlisted ZIP with stable file order, permissions and timestamps. `python3 tools/verify-build.py` verifies identical bytes on repeated builds and rejects development/legacy files. Production packages contain only twelve PHP files, README and GPL license; no Composer/npm dependencies, tests, fixtures or unused libraries.
 
 ## Project documentation
 

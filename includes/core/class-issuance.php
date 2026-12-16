@@ -1,0 +1,185 @@
+<?php
+/** Internal fulfillment service. Call only after validating the paid order snapshot. */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+final class BIL_WP_Issuance {
+	private const KEY_OPTION = 'bil_ticket_credential_key';
+
+	/** Versioned installer step; never silently replace an existing secret. */
+	public static function install_key(): void {
+		$key = get_option( self::KEY_OPTION, false );
+		if ( false === $key ) {
+			global $wpdb;
+			$count = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', BIL_WP_Entitlements::table() ) );
+			if ( '0' !== (string) $count ) {
+				throw new RuntimeException( 'credential_key_missing' );
+			}
+			add_option( self::KEY_OPTION, bin2hex( random_bytes( 32 ) ), '', false );
+		}
+		if ( null === self::key() ) {
+			throw new RuntimeException( 'credential_key_invalid' );
+		}
+	}
+
+	private static function key(): ?string {
+		$key = get_option( self::KEY_OPTION, false );
+		return is_string( $key ) && preg_match( '/^[a-f0-9]{64}$/D', $key ) ? hex2bin( $key ) : null;
+	}
+
+	private static function token( string $key, int $item_id, int $slot ): string {
+		$raw = hash_hmac( 'sha256', 'bil-ticket:v1:' . $item_id . ':' . $slot, $key, true );
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- URL-safe encoding of random credential bytes, not obfuscation.
+		return rtrim( strtr( base64_encode( $raw ), '+/', '-_' ), '=' );
+	}
+
+	/** Reconstruct only for a trusted private artifact consumer; never a public endpoint. */
+	public static function credential_for( int $id ): ?string {
+		global $wpdb;
+		$key = self::key();
+		if ( $id <= 0 || null === $key || ! BIL_WP_Installer::ready() ) {
+			return null;
+		}
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT order_item_id, holder_index, token_hash, state FROM %i WHERE id = %d', BIL_WP_Entitlements::table(), $id ), ARRAY_A );
+		if ( ! is_array( $row ) || ! in_array( $row['state'], array( 'pending', 'active' ), true ) ) {
+			return null;
+		}
+		$token = self::token( $key, (int) $row['order_item_id'], (int) $row['holder_index'] );
+		return hash_equals( $row['token_hash'], hash( 'sha256', $token ) ) ? $token : null;
+	}
+
+	/** Validate a server-owned, immutable order-line snapshot, not request data. */
+	private static function normalize( array $snapshot ): ?array {
+		$required = array( 'order_id', 'order_item_id', 'quantity', 'holders', 'ticket_type', 'match_id', 'season_year', 'valid_until' );
+		if ( count( $snapshot ) !== count( $required ) || array_diff( $required, array_keys( $snapshot ) ) ) {
+			return null;
+		}
+		foreach ( array( 'order_id', 'order_item_id', 'quantity' ) as $key ) {
+			if ( ! is_int( $snapshot[ $key ] ) || $snapshot[ $key ] < 1 ) {
+				return null;
+			}
+		}
+		$names = $snapshot['holders'];
+		if ( $snapshot['quantity'] > 5 || ! is_array( $names ) || ! array_is_list( $names ) || count( $names ) !== $snapshot['quantity'] ) {
+			return null;
+		}
+		foreach ( $names as $index => $name ) {
+			if ( ! is_string( $name ) || strlen( $name ) > 800 ) {
+				return null;
+			}
+			$name = sanitize_text_field( $name );
+			if ( '' === $name || mb_strlen( $name, 'UTF-8' ) > 200 ) {
+				return null;
+			}
+			$names[ $index ] = $name;
+		}
+		if ( 'season' === $snapshot['ticket_type'] ) {
+			$year  = $snapshot['season_year'];
+			$until = $snapshot['valid_until'];
+			if ( null !== $snapshot['match_id'] || ! is_int( $year ) || $year < 2000 || $year > 9999
+				|| ! is_string( $until ) || ! preg_match( '/^([2-9][0-9]{3})-([0-9]{2})-([0-9]{2})$/D', $until, $parts )
+				|| ! checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] ) ) {
+				return null;
+			}
+		} elseif ( 'match' === $snapshot['ticket_type'] ) {
+			if ( ! is_int( $snapshot['match_id'] ) || $snapshot['match_id'] <= 0 || null !== $snapshot['season_year'] || null !== $snapshot['valid_until'] ) {
+				return null;
+			}
+		} else {
+			return null;
+		}
+		$snapshot['holders'] = $names;
+		return $snapshot;
+	}
+
+	/**
+	 * Reserve one pending entitlement per holder, atomically per immutable order line.
+	 * This owns its transaction; do not call inside another database transaction.
+	 * Payment, refunds and activation are deliberately not handled by this service.
+	 *
+	 * @return array|WP_Error IDs in holder-slot order, or a fixed error.
+	 */
+	public static function reserve( array $snapshot ) {
+		$line = self::normalize( $snapshot );
+		if ( null === $line ) {
+			return new WP_Error( 'bil_invalid_snapshot', __( 'Ugyldige billettopplysninger.', 'bjornevatn-il' ) );
+		}
+		$key = self::key();
+		if ( null === $key || ! BIL_WP_Installer::ready() ) {
+			return new WP_Error( 'bil_issuance_unavailable', __( 'Billettutstedelse er ikke tilgjengelig.', 'bjornevatn-il' ) );
+		}
+
+		global $wpdb;
+		$table    = BIL_WP_Entitlements::table();
+		$previous = $wpdb->suppress_errors( true );
+		$started  = false;
+		try {
+			if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+				throw new RuntimeException( 'start_failed' );
+			}
+			$started = true;
+			$now     = gmdate( 'Y-m-d H:i:s' );
+			$ids     = array();
+
+			// Lock the existing line range before writing; a replay cannot add or remove paid slots.
+			$existing = $wpdb->get_col( $wpdb->prepare( 'SELECT holder_index FROM %i WHERE order_item_id = %d ORDER BY holder_index FOR UPDATE', $table, $line['order_item_id'] ) );
+			if ( '' !== $wpdb->last_error || ( $existing && range( 1, $line['quantity'] ) !== array_map( 'intval', $existing ) ) ) {
+				throw new RuntimeException( 'slot_conflict' );
+			}
+
+			foreach ( $line['holders'] as $index => $name ) {
+				$slot = $index + 1;
+				$hash = hash( 'sha256', self::token( $key, $line['order_item_id'], $slot ) );
+				// No-op on a duplicate key; never modify an existing ticket or its lifecycle.
+				if ( false === $wpdb->query(
+					$wpdb->prepare(
+						'INSERT INTO %i (order_id, order_item_id, holder_index, holder_name, ticket_type, match_id, season_year, valid_until, state, token_hash, created_at, updated_at)
+						VALUES (%d, %d, %d, %s, %s, NULLIF(%d, 0), NULLIF(%d, 0), NULLIF(%s, %s), %s, %s, %s, %s)
+						ON DUPLICATE KEY UPDATE id = id',
+						$table,
+						$line['order_id'],
+						$line['order_item_id'],
+						$slot,
+						$name,
+						$line['ticket_type'],
+						$line['match_id'] ?? 0,
+						$line['season_year'] ?? 0,
+						$line['valid_until'] ?? '',
+						'',
+						'pending',
+						$hash,
+						$now,
+						$now
+					)
+				) ) {
+					throw new RuntimeException( 'insert_failed' );
+				}
+				$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE order_item_id = %d AND holder_index = %d FOR UPDATE', $table, $line['order_item_id'], $slot ), ARRAY_A );
+				if ( ! is_array( $row ) || (int) $row['order_id'] !== $line['order_id'] || $row['holder_name'] !== $name
+					|| $row['ticket_type'] !== $line['ticket_type'] || (int) $row['match_id'] !== ( $line['match_id'] ?? 0 )
+					|| (int) $row['season_year'] !== ( $line['season_year'] ?? 0 ) || $row['valid_until'] !== $line['valid_until']
+					|| ! hash_equals( $row['token_hash'], $hash ) ) {
+					throw new RuntimeException( 'snapshot_conflict' );
+				}
+				$ids[] = (int) $row['id'];
+			}
+			$slots = $wpdb->get_col( $wpdb->prepare( 'SELECT holder_index FROM %i WHERE order_item_id = %d ORDER BY holder_index FOR UPDATE', $table, $line['order_item_id'] ) );
+			if ( '' !== $wpdb->last_error || ! is_array( $slots ) || range( 1, $line['quantity'] ) !== array_map( 'intval', $slots ) ) {
+				throw new RuntimeException( 'slot_conflict' );
+			}
+			if ( false === $wpdb->query( 'COMMIT' ) ) {
+				throw new RuntimeException( 'commit_failed' );
+			}
+			$started = false;
+			return $ids;
+		} catch ( Throwable $error ) {
+			return new WP_Error( 'bil_issuance_failed', __( 'Billettene kunne ikke utstedes. Prøv igjen.', 'bjornevatn-il' ) );
+		} finally {
+			if ( $started ) {
+				$wpdb->query( 'ROLLBACK' );
+			}
+			$wpdb->suppress_errors( $previous );
+		}
+	}
+}

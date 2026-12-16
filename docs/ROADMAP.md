@@ -86,7 +86,7 @@ Phases 1–5 are the priority path for the website; they have no ticketing/payme
 
 ## Phase 6 — Ticketing, season passes, WooCommerce, PDF and QR
 
-Storage foundation: schema 5 installs a private InnoDB entitlement table with unique order-item/holder slot and credential-digest indexes. Issuance and token generation are still pending.
+Storage foundation: schema 5 installs a private InnoDB entitlement table with unique order-item/holder slot and credential-digest indexes. Schema 6 adds private keyed credential derivation and atomic, idempotent pending-slot reservation for validated immutable order lines. Paid order hooks, activation, refund and admission policy remain pending.
 
 Configuration foundation: the active club settings support two explicit season years, inclusive local sale windows and a validity end date. Overlap and gaps are intentional. The WooCommerce and ticketing modules remain unregistered; product selector, issuance, eligibility and admission acceptance remain open.
 
