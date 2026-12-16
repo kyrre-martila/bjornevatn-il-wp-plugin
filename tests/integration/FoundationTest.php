@@ -458,6 +458,27 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_season_pdf_rejects_pending_and_revoked_entitlements(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertWPError(BIL_WP_Ticket_PDF::render_season_for_entitlement(0), 'bil_pdf_ticket_invalid');
+        $line = $this->synthetic_ticket_line();
+        $table = BIL_WP_Entitlements::table();
+        try {
+            $ids = BIL_WP_Issuance::reserve($line);
+            self::assertCount(2, $ids);
+            self::assertWPError(BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_ticket_invalid');
+            self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
+            if (!is_readable(BIL_WP_DIR . 'runtime/vendor/autoload.php')) {
+                self::assertWPError(BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_runtime_missing');
+            }
+            self::assertSame(['review' => 0, 'revoked' => 2], BIL_WP_Issuance::invalidate_order($line['order_id'], 'revoked', []));
+            self::assertWPError(BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_ticket_invalid');
+        } finally {
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+        }
+    }
+
     public function test_paid_order_activation_requires_complete_set_and_never_reactivates_revoked(): void {
         global $wpdb;
         self::assertTrue(BIL_WP_Installer::install());
