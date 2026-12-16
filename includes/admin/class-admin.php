@@ -105,7 +105,7 @@ final class BIL_WP_Admin {
 			$options[ $product->get_id() ] = $product->get_name();
 		}
 		if ( $current && ! isset( $options[ $current ] ) ) {
-			$product = wc_get_product( $current );
+			$product             = wc_get_product( $current );
 			$options[ $current ] = $product instanceof WC_Product ? $product->get_name() : __( 'Tidligere valgt produkt er ikke tilgjengelig', 'bjornevatn-il' );
 		}
 		echo '<p><label for="bil-season-product">' . esc_html__( 'Sesongkortprodukt', 'bjornevatn-il' ) . '</label> <select id="bil-season-product" name="season_product_id">';

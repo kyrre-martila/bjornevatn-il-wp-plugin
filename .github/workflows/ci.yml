@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   ticket-runtime-lock:
-    if: github.event_name == 'workflow_dispatch' && inputs.release_version == 'runtime-lock' && github.ref == 'refs/heads/feature/season-product-selection'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/season-product-selection' && (inputs.release_version == '' || inputs.release_version == 'runtime-lock')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -33,7 +33,7 @@ jobs:
           if-no-files-found: error
 
   wordpress:
-    if: github.event_name != 'workflow_dispatch' || inputs.release_version != 'runtime-lock'
+    if: github.event_name != 'workflow_dispatch' || (inputs.release_version != 'runtime-lock' && (github.ref != 'refs/heads/feature/season-product-selection' || inputs.release_version != ''))
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false

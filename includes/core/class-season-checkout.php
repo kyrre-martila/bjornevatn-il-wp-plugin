@@ -19,7 +19,7 @@ final class BIL_WP_Season_Checkout {
 		add_filter( 'woocommerce_update_cart_validation', array( self::class, 'validate_update' ), 10, 4 );
 		add_action( 'woocommerce_check_cart_items', array( self::class, 'validate_cart' ) );
 		add_filter( 'woocommerce_get_item_data', array( self::class, 'display_cart_data' ), 10, 2 );
-		add_action( 'woocommerce_checkout_create_order_line_item', array( self::class, 'order_line' ), 10, 4 );
+		add_action( 'woocommerce_checkout_create_order_line_item', array( self::class, 'order_line' ), 10, 3 );
 	}
 
 	private static function is_target( int $id ): bool {
@@ -39,7 +39,7 @@ final class BIL_WP_Season_Checkout {
 
 	public static function quantity_args( array $args, WC_Product $product ): array {
 		if ( self::is_target( $product->get_id() ) ) {
-			$max = $args['max_value'] ?? -1;
+			$max               = $args['max_value'] ?? -1;
 			$args['max_value'] = $max > 0 ? min( $max, BIL_WP_Ticket_Sale::MAX_HOLDERS ) : BIL_WP_Ticket_Sale::MAX_HOLDERS;
 		}
 		return $args;
@@ -98,8 +98,10 @@ final class BIL_WP_Season_Checkout {
 			! is_array( $holders ) || ! array_is_list( $holders ) || count( $holders ) > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
 			return null;
 		}
-		while ( count( $holders ) > (int) $quantity && is_string( end( $holders ) ) && '' === trim( end( $holders ) ) ) {
+		$holder_count = count( $holders );
+		while ( $holder_count > (int) $quantity && is_string( end( $holders ) ) && '' === trim( end( $holders ) ) ) {
 			array_pop( $holders );
+			--$holder_count;
 		}
 		return BIL_WP_Ticket_Sale::season_snapshot( (int) $year, (int) $quantity, $holders, $date );
 	}
@@ -153,7 +155,7 @@ final class BIL_WP_Season_Checkout {
 		if ( self::is_target( $product_id ) ) {
 			$snapshot = self::request_snapshot( $quantity );
 			if ( null === $snapshot || self::count_tickets() + (int) $quantity > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
-				throw new Exception( self::invalid_message() );
+				throw new Exception( esc_html( self::invalid_message() ) );
 			}
 			$data[ self::SNAPSHOT ] = $snapshot;
 			// Keep identical selections separate rather than merging their holder slots.
@@ -190,22 +192,28 @@ final class BIL_WP_Season_Checkout {
 
 	public static function display_cart_data( array $display, array $line ): array {
 		if ( self::valid_line( $line ) ) {
-			$snapshot = $line[ self::SNAPSHOT ];
-			$display[] = array( 'key' => __( 'Sesong', 'bjornevatn-il' ), 'value' => (string) $snapshot['season_year'] );
+			$snapshot  = $line[ self::SNAPSHOT ];
+			$display[] = array(
+				'key'   => __( 'Sesong', 'bjornevatn-il' ),
+				'value' => (string) $snapshot['season_year'],
+			);
 			foreach ( $snapshot['holders'] as $index => $holder ) {
 				/* translators: %d: holder slot. */
-				$display[] = array( 'key' => sprintf( __( 'Kortinnehaver %d', 'bjornevatn-il' ), $index + 1 ), 'value' => $holder );
+				$display[] = array(
+					'key'   => sprintf( __( 'Kortinnehaver %d', 'bjornevatn-il' ), $index + 1 ),
+					'value' => $holder,
+				);
 			}
 		}
 		return $display;
 	}
 
-	public static function order_line( WC_Order_Item_Product $item, string $key, array $line, WC_Order $order ): void {
+	public static function order_line( WC_Order_Item_Product $item, string $key, array $line ): void {
 		if ( ! self::is_ticket_line( $line ) ) {
 			return;
 		}
 		if ( ! self::valid_line( $line ) || ! self::cart_valid() ) {
-			throw new Exception( self::invalid_message() );
+			throw new Exception( esc_html( self::invalid_message() ) );
 		}
 		$item->add_meta_data( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, $line[ self::SNAPSHOT ], true );
 		$item->add_meta_data( __( 'Sesong', 'bjornevatn-il' ), $line[ self::SNAPSHOT ]['season_year'], true );

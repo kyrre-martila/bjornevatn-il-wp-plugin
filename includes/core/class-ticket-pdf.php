@@ -59,6 +59,7 @@ final class BIL_WP_Ticket_PDF {
 
 				/** tFPDF's subset engine uses a BMP glyph-width table. */
 				public function supports_text( string $text ): bool {
+					// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- Inherited tFPDF property name.
 					$widths = $this->CurrentFont['cw'];
 					foreach ( mb_str_split( $text, 1, 'UTF-8' ) as $character ) {
 						$code = mb_ord( $character, 'UTF-8' );
@@ -109,27 +110,27 @@ final class BIL_WP_Ticket_PDF {
 		if ( ! is_readable( $source ) || ( defined( '_SYSTEM_TTFONTS' ) && file_exists( constant( '_SYSTEM_TTFONTS' ) . self::FONT_FILE ) ) ) {
 			return false;
 		}
-		// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations -- Local private temporary data, never WP uploads.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Private local temporary data, never WP uploads.
 		return mkdir( $directory . '/unifont', 0700 ) && copy( $source, $directory . '/unifont/' . self::FONT_FILE );
-		// phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations
 	}
 
 	private static function remove_font_directory( string $directory ): void {
 		// Only the four known files tFPDF creates inside this request's private directory.
-		// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations
 		foreach ( array( self::FONT_FILE, 'bil-ticket-font.mtx.php', 'bil-ticket-font.cw.dat', 'bil-ticket-font.cw127.php' ) as $file ) {
 			$path = $directory . '/unifont/' . $file;
 			if ( is_file( $path ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove only the private request-local font cache.
 				unlink( $path );
 			}
 		}
 		if ( is_dir( $directory . '/unifont' ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Remove the private request-local directory.
 			rmdir( $directory . '/unifont' );
 		}
 		if ( is_dir( $directory ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Remove the private request-local directory.
 			rmdir( $directory );
 		}
-		// phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations
 	}
 
 	/** Use only the reviewed runtime, never the quarantined legacy vendor tree. */
@@ -185,8 +186,8 @@ final class BIL_WP_Ticket_PDF {
 				'quietzoneSize' => 4,
 			)
 		);
-		$matrix = ( new chillerlan\QRCode\QRCode( $options ) )->addByteSegment( $credential )->getQRMatrix()->getBooleanMatrix();
-		$count  = count( $matrix );
+		$matrix  = ( new chillerlan\QRCode\QRCode( $options ) )->addByteSegment( $credential )->getQRMatrix()->getBooleanMatrix();
+		$count   = count( $matrix );
 		if ( $count < 29 || $count > 65 ) {
 			throw new RuntimeException( 'invalid_qr_matrix' );
 		}

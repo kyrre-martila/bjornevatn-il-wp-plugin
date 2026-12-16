@@ -40,9 +40,12 @@ final class BIL_WP_Paid_Season_Orders {
 	 * @return array|WP_Error Entitlement IDs, or an empty array for non-ticket orders.
 	 */
 	public static function fulfill( int $order_id ) {
-		return self::with_order_lock( $order_id, static function () use ( $order_id ) {
-			return self::fulfill_locked( $order_id );
-		} );
+		return self::with_order_lock(
+			$order_id,
+			static function () use ( $order_id ) {
+				return self::fulfill_locked( $order_id );
+			}
+		);
 	}
 
 	private static function fulfill_locked( int $order_id ) {
@@ -72,7 +75,7 @@ final class BIL_WP_Paid_Season_Orders {
 			}
 			$snapshot['order_id']      = $order_id;
 			$snapshot['order_item_id'] = $item->get_id();
-			$line = BIL_WP_Issuance::normalize( $snapshot );
+			$line                      = BIL_WP_Issuance::normalize( $snapshot );
 			if ( null === $line ) {
 				return self::error();
 			}
@@ -126,9 +129,9 @@ final class BIL_WP_Paid_Season_Orders {
 	 * @param array $refunds Normalized refund records: unallocated flag and item quantities.
 	 */
 	public static function refund_plan( array $quantities, array $refunds ): array {
-		$all     = '';
-		$totals  = array();
-		$states  = array();
+		$all    = '';
+		$totals = array();
+		$states = array();
 		foreach ( $refunds as $refund ) {
 			if ( $refund['unallocated'] ) {
 				$all = 'review';
@@ -145,13 +148,19 @@ final class BIL_WP_Paid_Season_Orders {
 			$original           = $quantities[ $item_id ];
 			$states[ $item_id ] = $original > 0 && $quantity === $original ? 'revoked' : 'review';
 		}
-		return array( 'all' => $all, 'lines' => $states );
+		return array(
+			'all'   => $all,
+			'lines' => $states,
+		);
 	}
 
 	private static function order_refund_plan( WC_Order $order ): array {
 		if ( $order->has_status( array( 'cancelled', 'refunded' ) ) ||
 			( (float) $order->get_total() > 0 && (float) $order->get_remaining_refund_amount() <= 0 && $order->get_refunds() ) ) {
-			return array( 'all' => 'revoked', 'lines' => array() );
+			return array(
+				'all'   => 'revoked',
+				'lines' => array(),
+			);
 		}
 		$quantities = array();
 		$original   = $order->get_items( array( 'line_item', 'shipping', 'fee' ) );
@@ -185,13 +194,16 @@ final class BIL_WP_Paid_Season_Orders {
 					}
 				}
 				$items[ $item_id ] = ( $items[ $item_id ] ?? 0 ) + $quantity;
-				$allocated += - ( (float) $item->get_total() + (float) $item->get_total_tax() );
+				$allocated        += - ( (float) $item->get_total() + (float) $item->get_total_tax() );
 			}
 			// Amount-only or partially unallocated monetary refunds are ambiguous.
 			if ( 0.0 !== (float) wc_add_number_precision( (float) $refund->get_amount() - $allocated ) ) {
 				$unallocated = true;
 			}
-			$refunds[] = array( 'unallocated' => $unallocated, 'items' => $items );
+			$refunds[] = array(
+				'unallocated' => $unallocated,
+				'items'       => $items,
+			);
 		}
 		return self::refund_plan( $quantities, $refunds );
 	}
@@ -204,7 +216,7 @@ final class BIL_WP_Paid_Season_Orders {
 				if ( ! $order instanceof WC_Order ) {
 					return self::error();
 				}
-				$plan = self::order_refund_plan( $order );
+				$plan   = self::order_refund_plan( $order );
 				$result = BIL_WP_Issuance::invalidate_order( $order_id, $plan['all'], $plan['lines'] );
 				if ( ! is_wp_error( $result ) && ( $result['review'] || $result['revoked'] ) ) {
 					// Private order history attributes the change to the WooCommerce lifecycle event.

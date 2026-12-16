@@ -5,9 +5,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 final class BIL_WP_Ticket_Sale {
-	public const MAX_HOLDERS = 5;
+	public const MAX_HOLDERS            = 5;
 	public const MAX_HOLDER_NAME_LENGTH = 30;
-	public const ORDER_SNAPSHOT_META = '_bil_ticket_snapshot';
+	public const ORDER_SNAPSHOT_META    = '_bil_ticket_snapshot';
 
 	/** Configured product ID is never inferred from its name or SKU. */
 	public static function season_product_id(): int {

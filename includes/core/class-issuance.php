@@ -246,7 +246,10 @@ final class BIL_WP_Issuance {
 		$table    = BIL_WP_Entitlements::table();
 		$previous = $wpdb->suppress_errors( true );
 		$started  = false;
-		$changed  = array( 'review' => 0, 'revoked' => 0 );
+		$changed  = array(
+			'review'  => 0,
+			'revoked' => 0,
+		);
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
 				return $error;
