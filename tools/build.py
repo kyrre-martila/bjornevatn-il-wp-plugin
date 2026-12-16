@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Allowlisted, byte reproducible release; no runtime third-party code in Phase 1."""
+"""Allowlisted, byte reproducible release including the locked ticket runtime."""
 from pathlib import Path
 import re
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import hashlib
+import json
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
@@ -14,14 +15,64 @@ FILES = [
     'includes/core/class-sponsors.php', 'includes/core/class-positions.php',
     'includes/core/class-football.php', 'includes/admin/class-admin.php', 'includes/admin/class-ordering.php', 'README.md', 'LICENSE',
 ]
-version = re.search(r'^ \* Version: ([0-9]+\.[0-9]+\.[0-9]+)$', (ROOT / 'bjornevatn-il-wp-plugin.php').read_text(), re.M).group(1)
-TARGET = ROOT / f'dist/bjornevatn-il-wp-plugin-{version}.zip'
-TARGET.parent.mkdir(exist_ok=True)
-with ZipFile(TARGET, 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
-    for name in sorted(FILES):
-        item = ZipInfo('bjornevatn-il-wp-plugin/' + name, (2026, 1, 1, 0, 0, 0))
-        item.compress_type = ZIP_DEFLATED
-        item.create_system = 3
-        item.external_attr = 0o100644 << 16
-        archive.writestr(item, (ROOT / name).read_bytes(), compresslevel=9)
-print(f'{TARGET.name}  sha256:{hashlib.sha256(TARGET.read_bytes()).hexdigest()}')
+def package_files():
+    runtime = ROOT / 'runtime'
+    vendor = runtime / 'vendor'
+    lock = runtime / 'composer.lock'
+    installed = vendor / 'composer/installed.json'
+    if not lock.is_file() or not installed.is_file():
+        raise SystemExit('Ticket runtime missing: install the committed runtime/composer.lock with Composer --no-dev.')
+    packages = {'setasign/tfpdf', 'chillerlan/php-qrcode', 'chillerlan/php-settings-container'}
+    locked = {p['name']: p['version'] for p in json.loads(lock.read_text())['packages']}
+    actual = {p['name']: p['version'] for p in json.loads(installed.read_text())['packages']}
+    if set(locked) != packages or actual != locked:
+        raise SystemExit('Installed ticket dependencies differ from the reviewed runtime lock.')
+    files = FILES + [
+        'runtime/composer.json', 'runtime/composer.lock', 'runtime/LICENSE-tfpdf-LGPL-2.1.txt',
+        'runtime/vendor/autoload.php',
+    ]
+    files += ['runtime/vendor/composer/' + name for name in (
+        'ClassLoader.php', 'InstalledVersions.php', 'LICENSE', 'autoload_classmap.php',
+        'autoload_namespaces.php', 'autoload_psr4.php', 'autoload_real.php',
+        'autoload_static.php', 'installed.json', 'installed.php', 'platform_check.php',
+    )]
+    files += ['runtime/vendor/setasign/tfpdf/' + name for name in (
+        'tfpdf.php', 'README.md', 'font/unifont/ttfonts.php',
+        'font/unifont/DejaVuSans-BoldOblique.ttf', 'font/unifont/DejaVu_LICENSE.txt',
+    )]
+    for package, licenses in (
+        ('chillerlan/php-qrcode', ('LICENSE-ASL-2.0', 'LICENSE-MIT', 'NOTICE')),
+        ('chillerlan/php-settings-container', ('LICENSE',)),
+    ):
+        directory = vendor / package
+        files += [(directory / name).relative_to(ROOT).as_posix() for name in licenses]
+        sources = sorted((directory / 'src').rglob('*.php'))
+        if not sources:
+            raise SystemExit('Missing runtime sources: ' + package)
+        files += [path.relative_to(ROOT).as_posix() for path in sources]
+    if len(files) != len(set(files)):
+        raise SystemExit('Duplicate package paths')
+    for name in files:
+        path = ROOT / name
+        if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(ROOT):
+            raise SystemExit('Missing or unsafe package file: ' + name)
+    return sorted(files)
+
+
+def main():
+    files = package_files()
+    version = re.search(r'^ \* Version: ([0-9]+\.[0-9]+\.[0-9]+)$', (ROOT / 'bjornevatn-il-wp-plugin.php').read_text(), re.M).group(1)
+    target = ROOT / f'dist/bjornevatn-il-wp-plugin-{version}.zip'
+    target.parent.mkdir(exist_ok=True)
+    with ZipFile(target, 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
+        for name in files:
+            item = ZipInfo('bjornevatn-il-wp-plugin/' + name, (2026, 1, 1, 0, 0, 0))
+            item.compress_type = ZIP_DEFLATED
+            item.create_system = 3
+            item.external_attr = 0o100644 << 16
+            archive.writestr(item, (ROOT / name).read_bytes(), compresslevel=9)
+    print(f'{target.name}  sha256:{hashlib.sha256(target.read_bytes()).hexdigest()}')
+
+
+if __name__ == '__main__':
+    main()

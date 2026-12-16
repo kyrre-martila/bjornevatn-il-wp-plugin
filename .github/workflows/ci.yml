@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Release version (e.g. v0.4.0); blank runs checks only'
+        description: 'Release version (e.g. v0.4.0); blank runs checks only; runtime-lock prepares dependency lock on feature branch'
         required: false
         type: string
         default: ''
@@ -11,7 +11,29 @@ on:
 permissions:
   contents: read
 jobs:
+  ticket-runtime-lock:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_version == 'runtime-lock' && github.ref == 'refs/heads/feature/season-product-selection'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.3'
+          extensions: mbstring, zip
+          coverage: none
+          tools: composer:v2
+      - run: composer update --working-dir=runtime --no-dev --no-interaction --prefer-dist
+      - run: composer validate --working-dir=runtime --strict
+      - run: composer audit --working-dir=runtime --locked --no-dev
+      - run: composer check-platform-reqs --working-dir=runtime --no-dev
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ticket-runtime-lock
+          path: runtime/composer.lock
+          if-no-files-found: error
+
   wordpress:
+    if: github.event_name != 'workflow_dispatch' || inputs.release_version != 'runtime-lock'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -54,6 +76,10 @@ jobs:
       - run: composer test:unit
       - run: bash tools/setup-wp.sh
       - run: composer test:integration
+      - run: composer validate --working-dir=runtime --strict
+      - run: composer install --working-dir=runtime --no-dev --no-interaction --prefer-dist
+      - run: composer check-platform-reqs --working-dir=runtime --no-dev
+      - run: composer audit --working-dir=runtime --locked --no-dev
       - run: python3 tools/build.py && python3 tools/verify-build.py
       - run: bash tools/smoke-package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -62,7 +88,7 @@ jobs:
           path: dist/*.zip
 
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.release_version != '' && inputs.release_version != 'runtime-lock'
     needs: wordpress
     runs-on: ubuntu-24.04
     permissions:
