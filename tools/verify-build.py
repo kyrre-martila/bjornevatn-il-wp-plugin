@@ -39,6 +39,11 @@ with ZipFile(archive) as package:
     assert {name for name in names if '/assets/' in name} == {
         'bjornevatn-il-wp-plugin/assets/css/bil-season-checkout.css',
         'bjornevatn-il-wp-plugin/assets/js/bil-season-checkout.js',
+        'bjornevatn-il-wp-plugin/assets/css/bil-scanner.css',
+        'bjornevatn-il-wp-plugin/assets/js/bil-scanner.js',
+        'bjornevatn-il-wp-plugin/assets/vendor/jsqr/jsQR.js',
+        'bjornevatn-il-wp-plugin/assets/vendor/jsqr/LICENSE',
+        'bjornevatn-il-wp-plugin/assets/vendor/jsqr/README.md',
         'bjornevatn-il-wp-plugin/assets/tickets/seasonticket_bg.png',
         'bjornevatn-il-wp-plugin/assets/tickets/ticket_bg.png',
     }
@@ -46,6 +51,10 @@ with ZipFile(archive) as package:
         assert name.startswith('bjornevatn-il-wp-plugin/')
         assert not any(part in name.split('/') for part in ['tests', 'fixtures', 'lib', 'tools', '.git'])
         if '/vendor/' in name:
-            assert name.startswith('bjornevatn-il-wp-plugin/runtime/vendor/')
+            assert name.startswith('bjornevatn-il-wp-plugin/runtime/vendor/') or name in {
+                'bjornevatn-il-wp-plugin/assets/vendor/jsqr/jsQR.js',
+                'bjornevatn-il-wp-plugin/assets/vendor/jsqr/LICENSE',
+                'bjornevatn-il-wp-plugin/assets/vendor/jsqr/README.md',
+            }
     assert b'GNU GENERAL PUBLIC LICENSE' in package.read('bjornevatn-il-wp-plugin/LICENSE')
 print('ZIP: allowlisted plugin and locked runtime files, licenses, no dev/legacy files; byte reproducibility passed.')
