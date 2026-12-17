@@ -23,19 +23,26 @@ final class BIL_WP_Seasons {
 		if ( ! self::valid_date( $date ) ) {
 			return array();
 		}
-		$settings = get_option( 'bil_settings', array() );
-		$year = (int) substr( $date, 0, 4 );
+		$settings  = get_option( 'bil_settings', array() );
+		$year      = (int) substr( $date, 0, 4 );
 		$available = array();
-		foreach ( array( 'season_sale_end' => $year, 'next_season_sale_start' => $year + 1 ) as $key => $season ) {
+		$boundaries = array(
+			'season_sale_end'         => $year,
+			'next_season_sale_start' => $year + 1,
+		);
+		foreach ( $boundaries as $key => $season ) {
 			$boundary = self::normalize( $settings[ $key ] ?? '' );
 			if ( empty( $boundary ) ) {
 				continue;
 			}
 			// Repeat the selected month/day each calendar year.
-			$day = substr( $boundary, 5 );
+			$day   = substr( $boundary, 5 );
 			$today = substr( $date, 5 );
 			if ( ( 'season_sale_end' === $key && $today <= $day ) || ( 'next_season_sale_start' === $key && $today >= $day ) ) {
-				$available[] = array( 'year' => (string) $season, 'valid_until' => $season . '-12-31' );
+				$available[] = array(
+					'year'        => (string) $season,
+					'valid_until' => $season . '-12-31',
+				);
 			}
 		}
 		return $available;
