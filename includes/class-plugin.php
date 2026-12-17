@@ -8,6 +8,7 @@ final class BIL_WP_Plugin {
 	public static function register(): void {
 		require_once __DIR__ . '/core/class-capabilities.php';
 		require_once __DIR__ . '/core/class-installer.php';
+		require_once __DIR__ . '/core/class-seasons.php';
 		require_once __DIR__ . '/admin/class-admin.php';
 		require_once __DIR__ . '/admin/class-ordering.php';
 		require_once __DIR__ . '/core/class-football.php';

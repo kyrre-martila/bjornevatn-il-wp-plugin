@@ -86,6 +86,8 @@ Phases 1–5 are the priority path for the website; they have no ticketing/payme
 
 ## Phase 6 — Ticketing, season passes, WooCommerce, PDF and QR
 
+Configuration foundation: the active club settings support two explicit season years, inclusive local sale windows and a validity end date. Overlap and gaps are intentional. The WooCommerce and ticketing modules remain unregistered; product selector, issuance, eligibility and admission acceptance remain open.
+
 **Dependencies:** foundation, canonical match identity, owner payment/issuance/refund, season eligibility and privacy decisions. No sale/ticket CPT is retained solely for 0.1.0 compatibility. Resolves A04–A10/A14/A18 in the new workflows.
 
 | PR | Scope / dependencies | Acceptance criteria |
