@@ -8,6 +8,7 @@ final class BIL_WP_Admin {
 	public static function register(): void {
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
 		add_action( 'admin_post_bil_save_settings', array( self::class, 'save' ) );
+		add_action( 'admin_post_bil_save_ticket_settings', array( self::class, 'save_ticket_settings' ) );
 		add_action( 'admin_post_bil_install', array( self::class, 'install' ) );
 		add_action( 'admin_notices', array( self::class, 'notice' ) );
 	}
@@ -30,6 +31,7 @@ final class BIL_WP_Admin {
 		add_menu_page( 'Bjørnevatn IL', 'Bjørnevatn IL', self::capability(), 'bil', array( self::class, 'overview' ), 'dashicons-groups' );
 		add_submenu_page( 'bil', __( 'Oversikt', 'bjornevatn-il' ), __( 'Oversikt', 'bjornevatn-il' ), self::capability(), 'bil', array( self::class, 'overview' ) );
 		add_submenu_page( 'bil', __( 'Innstillinger', 'bjornevatn-il' ), __( 'Innstillinger', 'bjornevatn-il' ), self::capability(), 'bil-settings', array( self::class, 'settings' ) );
+		add_submenu_page( 'bil', __( 'Billettinnstillinger', 'bjornevatn-il' ), __( 'Billettinnstillinger', 'bjornevatn-il' ), self::capability(), 'bil-ticket-settings', array( self::class, 'ticket_settings' ) );
 		add_submenu_page( 'bil', __( 'Diagnostikk', 'bjornevatn-il' ), __( 'Diagnostikk', 'bjornevatn-il' ), self::capability(), 'bil-diagnostics', array( self::class, 'diagnostics' ) );
 	}
 
@@ -59,6 +61,33 @@ final class BIL_WP_Admin {
 			echo '<p>' . esc_html__( 'Fullfør installasjonen under Diagnostikk først.', 'bjornevatn-il' ) . '</p>';
 		}
 		echo '</div>';
+	}
+
+	public static function ticket_settings(): void {
+		self::authorize();
+		echo '<div class="wrap"><h1>' . esc_html__( 'Billettinnstillinger', 'bjornevatn-il' ) . '</h1>';
+		if ( BIL_WP_Installer::ready() ) {
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_save_ticket_settings">';
+			wp_nonce_field( 'bil_save_ticket_settings' );
+			echo '<h2>' . esc_html__( 'Kampbilletter', 'bjornevatn-il' ) . '</h2>';
+			echo '<p><label for="bil-match-sale-days">' . esc_html__( 'Antall dager før kamp billettsalget åpner', 'bjornevatn-il' ) . '</label> <input id="bil-match-sale-days" name="match_sale_days" type="number" min="0" max="365" step="1" required value="' . esc_attr( (string) BIL_WP_Match_Sales::default_days() ) . '"></p>';
+			echo '<p class="description">' . esc_html__( 'Standard er fem kalenderdager. Salget åpner ved midnatt og stenger ved kampstart. Verdien 0 åpner på kampdagen. Kan overstyres på hver billettkamp.', 'bjornevatn-il' ) . '</p>';
+			submit_button( __( 'Lagre innstillinger', 'bjornevatn-il' ) );
+			echo '</form>';
+		}
+		echo '</div>';
+	}
+
+	public static function save_ticket_settings(): void {
+		self::authorize();
+		self::require_post();
+		check_admin_referer( 'bil_save_ticket_settings' );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation in normalize_days.
+		$days = BIL_WP_Match_Sales::normalize_days( wp_unslash( $_POST['match_sale_days'] ?? '' ) );
+		if ( null === $days ) {
+			wp_die( esc_html__( 'Velg et heltall mellom 0 og 365 dager.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		self::finish( BIL_WP_Installer::save_settings( array( 'match_sale_days' => $days ) ), 'bil-ticket-settings' );
 	}
 
 	private static function season_fields(): void {

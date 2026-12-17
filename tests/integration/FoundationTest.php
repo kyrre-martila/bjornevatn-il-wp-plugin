@@ -184,7 +184,7 @@ final class FoundationTest extends TestCase {
     }
 
     public function test_all_private_pages_and_actions_reject_unauthorized_users(): void {
-        foreach (['overview', 'settings', 'diagnostics', 'save', 'install'] as $method) {
+        foreach (['overview', 'settings', 'ticket_settings', 'diagnostics', 'save', 'save_ticket_settings', 'install'] as $method) {
             wp_set_current_user(0);
             try {
                 BIL_WP_Admin::$method();
@@ -303,7 +303,7 @@ final class FoundationTest extends TestCase {
                 get_user_by('id', $id)->set_role($role);
                 wp_set_current_user(0);
                 wp_set_current_user($id);
-                foreach (['settings', 'diagnostics', 'save', 'install'] as $method) {
+                foreach (['settings', 'ticket_settings', 'diagnostics', 'save', 'save_ticket_settings', 'install'] as $method) {
                     try {
                         BIL_WP_Admin::$method();
                         self::fail("$role reached $method");
@@ -881,6 +881,93 @@ final class FoundationTest extends TestCase {
             self::assertSame([$row], BIL_WP_Seasons::configured());
         } finally {
             remove_filter('wp_redirect', $redirect);
+        }
+    }
+
+
+    public function test_ticket_match_copy_is_unique_linked_and_tracks_live_kickoff(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        BIL_WP_Football::register();
+        BIL_WP_Match_Sales::register();
+        $kickoff = time() + 10 * DAY_IN_SECONDS;
+        $match = wp_insert_post([
+            'post_type' => 'bil_match',
+            'post_title' => 'Synthetic match',
+            'post_status' => 'publish',
+            'meta_input' => [
+                'bil_match_home' => 'Home',
+                'bil_match_away' => 'Away',
+                'bil_match_start' => $kickoff,
+                'bil_match_venue' => 'Stadium',
+                'bil_match_competition' => 'League',
+            ],
+        ], true);
+        self::assertIsInt($match);
+        $sale = 0;
+        try {
+            update_post_meta($match, 'bil_match_start', time() - 1);
+            self::assertWPError(BIL_WP_Match_Sales::create($match), 'bil_match_sale_invalid');
+            update_post_meta($match, 'bil_match_start', $kickoff);
+            $sale = BIL_WP_Match_Sales::create($match);
+            self::assertIsInt($sale);
+            self::assertGreaterThan(0, $sale);
+            self::assertSame($sale, BIL_WP_Match_Sales::create($match));
+            self::assertSame('bil_ticket_match', get_post_type($sale));
+            self::assertSame($match, (int) get_post_field('post_parent', $sale));
+            self::assertSame('Home – Away', get_the_title($sale));
+            self::assertSame('Stadium', get_post_meta($sale, 'bil_match_venue', true));
+            self::assertFalse(get_post_type_object('bil_ticket_match')->show_in_rest);
+            self::assertFalse(get_post_type_object('bil_ticket_match')->publicly_queryable);
+            self::assertFalse(current_user_can(get_post_type_object('bil_ticket_match')->cap->create_posts));
+            self::assertSame(5, BIL_WP_Match_Sales::days_for($sale));
+            self::assertSame($kickoff, BIL_WP_Match_Sales::window($sale)['end']);
+            self::assertTrue(BIL_WP_Installer::save_settings(['match_sale_days' => 7]));
+            self::assertSame(7, BIL_WP_Match_Sales::days_for($sale));
+            self::assertSame('Bjørnevatn IL', get_option('bil_settings')['club_name']);
+            $_POST = ['bil_match_sale_nonce' => wp_create_nonce('bil_match_sale_override_' . $sale), 'bil_sale_days' => '0'];
+            BIL_WP_Match_Sales::save_override($sale);
+            self::assertSame(0, BIL_WP_Match_Sales::days_for($sale));
+            update_post_meta($match, 'bil_match_start', $kickoff + DAY_IN_SECONDS);
+            self::assertSame($kickoff + DAY_IN_SECONDS, BIL_WP_Match_Sales::window($sale)['end']);
+            self::assertSame($kickoff, (int) get_post_meta($sale, 'bil_match_start', true));
+            $_POST['bil_sale_days'] = '';
+            BIL_WP_Match_Sales::save_override($sale);
+            self::assertSame(7, BIL_WP_Match_Sales::days_for($sale));
+            wp_update_post(['ID' => $sale, 'post_parent' => 0]);
+            self::assertSame($match, (int) get_post_field('post_parent', $sale));
+            wp_set_current_user(0);
+            self::assertWPError(BIL_WP_Match_Sales::create($match), 'bil_match_sale_denied');
+            $_POST['bil_sale_days'] = '1';
+            BIL_WP_Match_Sales::save_override($sale);
+            self::assertSame(7, BIL_WP_Match_Sales::days_for($sale));
+            wp_set_current_user($this->admin);
+            $_POST = [];
+            wp_update_post(['ID' => $match, 'post_status' => 'draft']);
+            self::assertNull(BIL_WP_Match_Sales::window($sale));
+        } finally {
+            $_POST = [];
+            if (is_int($sale) && $sale > 0) {
+                wp_delete_post($sale, true);
+            }
+            wp_delete_post($match, true);
+        }
+    }
+
+    public function test_match_sale_calendar_days_and_invalid_values(): void {
+        $original = get_option('timezone_string');
+        update_option('timezone_string', 'Europe/Oslo');
+        try {
+            $kickoff = (new DateTimeImmutable('2027-03-30 16:00', wp_timezone()))->getTimestamp();
+            $start = (new DateTimeImmutable('2027-03-25 00:00', wp_timezone()))->getTimestamp();
+            self::assertSame($start, BIL_WP_Match_Sales::starts_at($kickoff, 5));
+            self::assertSame((new DateTimeImmutable('2027-03-30 00:00', wp_timezone()))->getTimestamp(), BIL_WP_Match_Sales::starts_at($kickoff, 0));
+            foreach ([-1, 366, '1.5', '5days', '', [], true] as $invalid) {
+                self::assertNull(BIL_WP_Match_Sales::normalize_days($invalid));
+            }
+        } finally {
+            update_option('timezone_string', $original);
         }
     }
 
