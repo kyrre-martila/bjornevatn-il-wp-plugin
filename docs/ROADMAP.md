@@ -90,7 +90,7 @@ Storage foundation: schema 5 installs a private InnoDB entitlement table with un
 
 Purchase input foundation: the existing settings now optionally associate one simple WooCommerce product; common season selection and holder validation produce a server-side immutable snapshot. Product forms, purchase gating, cart/order hooks and Store API compatibility remain pending.
 
-Configuration foundation: the active club settings support two explicit season years, inclusive local sale windows and a validity end date. Overlap and gaps are intentional. The WooCommerce and ticketing modules remain unregistered; product selector, issuance, eligibility and admission acceptance remain open.
+Configuration foundation: Billettinnstillinger supports two explicit season years, inclusive local sale windows, a validity end date, a simple WooCommerce season-pass product selector and the default match-sale lead time. Overlap and gaps are intentional. WooCommerce and ticketing modules remain unregistered; actual WooCommerce checkout, issuance, eligibility and admission acceptance remain open.
 
 **Dependencies:** foundation, canonical match identity, owner payment/issuance/refund, season eligibility and privacy decisions. No sale/ticket CPT is retained solely for 0.1.0 compatibility. Resolves A04–A10/A14/A18 in the new workflows.
 
