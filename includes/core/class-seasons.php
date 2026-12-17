@@ -23,11 +23,11 @@ final class BIL_WP_Seasons {
 		if ( ! self::valid_date( $date ) ) {
 			return array();
 		}
-		$settings  = get_option( 'bil_settings', array() );
-		$year      = (int) substr( $date, 0, 4 );
-		$available = array();
+		$settings   = get_option( 'bil_settings', array() );
+		$year       = (int) substr( $date, 0, 4 );
+		$available  = array();
 		$boundaries = array(
-			'season_sale_end'         => $year,
+			'season_sale_end'        => $year,
 			'next_season_sale_start' => $year + 1,
 		);
 		foreach ( $boundaries as $key => $season ) {
