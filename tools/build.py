@@ -11,11 +11,19 @@ FILES = [
     'bjornevatn-il-wp-plugin.php', 'includes/class-plugin.php',
     'includes/core/class-capabilities.php', 'includes/core/class-installer.php', 'includes/core/class-seasons.php', 'includes/core/class-entitlements.php', 'includes/core/class-issuance.php', 'includes/core/class-ticket-sale.php', 'includes/core/class-season-checkout.php', 'includes/core/class-paid-season-orders.php', 'includes/core/class-ticket-pdf.php', 'includes/core/class-ticket-account.php', 'includes/core/class-ticket-email.php',
     'assets/css/bil-season-checkout.css', 'assets/js/bil-season-checkout.js',
+    'assets/css/bil-scanner.css', 'assets/js/bil-scanner.js',
+    'assets/vendor/jsqr/jsQR.js', 'assets/vendor/jsqr/LICENSE', 'assets/vendor/jsqr/README.md',
     'assets/tickets/seasonticket_bg.png', 'assets/tickets/ticket_bg.png',
     'includes/core/class-sponsors.php', 'includes/core/class-positions.php',
-    'includes/core/class-football.php', 'includes/core/class-match-sales.php', 'includes/core/class-scanner-access.php', 'includes/core/class-admission.php', 'includes/admin/class-admin.php', 'includes/admin/class-ordering.php', 'README.md', 'LICENSE',
+    'includes/core/class-football.php', 'includes/core/class-match-sales.php', 'includes/core/class-scanner-access.php', 'includes/core/class-admission.php', 'includes/core/class-scanner-page.php', 'includes/admin/class-admin.php', 'includes/admin/class-ordering.php', 'README.md', 'LICENSE',
 ]
 def package_files():
+    for path, digest in {
+        'assets/vendor/jsqr/jsQR.js': '3325b0888fa4745c4e6940897d8c4f426fbaae76901fcbfe1871a04e90a51655',
+        'assets/vendor/jsqr/LICENSE': 'c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08',
+    }.items():
+        if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != digest:
+            raise SystemExit('Scanner dependency differs from reviewed pin: ' + path)
     runtime = ROOT / 'runtime'
     vendor = runtime / 'vendor'
     lock = runtime / 'composer.lock'

@@ -1143,6 +1143,26 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_scanner_page_stays_dormant_and_checks_exact_route_and_origin(): void {
+        self::assertFalse(BIL_WP_Scanner_Page::enabled());
+        self::assertFalse(has_action('template_redirect', [BIL_WP_Scanner_Page::class, 'dispatch']));
+        $site = static fn($url, $path) => 'https://example.test/sub' . $path;
+        add_filter('home_url', $site, 10, 2);
+        try {
+            self::assertTrue(BIL_WP_Scanner_Page::route_matches('/sub/skann/'));
+            self::assertTrue(BIL_WP_Scanner_Page::route_matches('/sub/skann'));
+            self::assertFalse(BIL_WP_Scanner_Page::route_matches('/sub/skanner/'));
+            self::assertFalse(BIL_WP_Scanner_Page::route_matches('https://evil.test/sub/skann/'));
+            self::assertFalse(BIL_WP_Scanner_Page::route_matches('//evil.test/sub/skann/'));
+            self::assertTrue(BIL_WP_Scanner_Page::origin_allowed('https://example.test'));
+            foreach (['https://example.test.evil.test', 'http://example.test', 'https://example.test:8443', 'null', ''] as $origin) {
+                self::assertFalse(BIL_WP_Scanner_Page::origin_allowed($origin));
+            }
+        } finally {
+            remove_filter('home_url', $site, 10);
+        }
+    }
+
     public function test_scanner_session_is_match_scoped_revocable_and_rate_limited(): void {
         self::assertTrue(BIL_WP_Installer::install());
         wp_set_current_user(0);
@@ -1180,6 +1200,9 @@ final class FoundationTest extends TestCase {
                 self::assertNotSame($token, $session['device']);
             }
             self::assertNotSame(BIL_WP_Scanner_Access::session($tokens[0])['device'], BIL_WP_Scanner_Access::session($tokens[1])['device']);
+            self::assertTrue(BIL_WP_Scanner_Access::end_session($tokens[1]));
+            self::assertNull(BIL_WP_Scanner_Access::session($tokens[1]));
+            self::assertNotNull(BIL_WP_Scanner_Access::session($tokens[0]));
             // A midnight/five-minute boundary must not make the rate-limit regression flaky:
             // seed the current bucket at its ceiling, retry once if the wall clock rolls over.
             $blocked = false;

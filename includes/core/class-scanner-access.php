@@ -209,6 +209,16 @@ final class BIL_WP_Scanner_Access {
 		return $fresh;
 	}
 
+	/** End just this device session, without closing the other volunteers' sessions. */
+	public static function end_session( $token ): bool {
+		if ( ! is_string( $token ) || ! preg_match( '/^[a-f0-9]{64}$/D', $token ) ) {
+			return true;
+		}
+		$key = self::session_key( $token );
+		delete_transient( $key );
+		return false === get_transient( $key );
+	}
+
 	public static function register_admin(): void {
 		add_action( 'add_meta_boxes_' . BIL_WP_Match_Sales::TYPE, array( self::class, 'add_box' ) );
 		add_action( 'admin_footer-post.php', array( self::class, 'admin_form' ) );

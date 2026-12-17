@@ -32,6 +32,10 @@ with ZipFile(archive) as package:
     assert 'bjornevatn-il-wp-plugin/includes/core/class-match-sales.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-scanner-access.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-admission.php' in names
+    assert 'bjornevatn-il-wp-plugin/includes/core/class-scanner-page.php' in names
+    assert 'bjornevatn-il-wp-plugin/assets/js/bil-scanner.js' in names
+    assert 'bjornevatn-il-wp-plugin/assets/vendor/jsqr/jsQR.js' in names
+    assert 'bjornevatn-il-wp-plugin/assets/vendor/jsqr/LICENSE' in names
     assert {name for name in names if '/assets/' in name} == {
         'bjornevatn-il-wp-plugin/assets/css/bil-season-checkout.css',
         'bjornevatn-il-wp-plugin/assets/js/bil-season-checkout.js',
