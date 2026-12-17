@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 final class BIL_WP_Installer {
-	public const SCHEMA_VERSION  = 5;
+	public const SCHEMA_VERSION  = 6;
 	private static bool $running = false;
 
 	public static function lock_name(): string {
@@ -52,7 +52,7 @@ final class BIL_WP_Installer {
 			// A competing request may have cached options before waiting for the lock.
 			wp_cache_delete( 'alloptions', 'options' );
 			wp_cache_delete( 'notoptions', 'options' );
-			foreach ( array( 'bil_schema_version', 'bil_migration_error', 'bil_settings' ) as $option ) {
+			foreach ( array( 'bil_schema_version', 'bil_migration_error', 'bil_settings', 'bil_ticket_credential_key' ) as $option ) {
 				wp_cache_delete( $option, 'options' );
 			}
 			return $operation();
@@ -91,6 +91,7 @@ final class BIL_WP_Installer {
 						},
 						4 => array( BIL_WP_Football::class, 'migrate_fotball_links' ),
 						5 => array( BIL_WP_Entitlements::class, 'install' ),
+						6 => array( BIL_WP_Issuance::class, 'install_key' ),
 					);
 					foreach ( $migrations as $target => $migration ) {
 						if ( $target <= $version ) {
