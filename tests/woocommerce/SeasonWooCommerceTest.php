@@ -24,9 +24,9 @@ final class SeasonWooCommerceTest extends TestCase {
         wp_set_current_user($owner);
         WC()->initialize_session();
         WC()->initialize_cart();
-        BIL_WP_Season_Checkout::register();
-        BIL_WP_Paid_Season_Orders::register();
-        BIL_WP_Ticket_Account::register();
+        self::assertNotFalse(has_filter('woocommerce_add_to_cart_validation', [BIL_WP_Season_Checkout::class, 'validate_add']));
+        self::assertNotFalse(has_action('woocommerce_payment_complete', [BIL_WP_Paid_Season_Orders::class, 'payment_complete']));
+        self::assertNotFalse(has_action('woocommerce_account_bil-tickets_endpoint', [BIL_WP_Ticket_Account::class, 'render']));
         try {
             self::assertTrue($product->is_purchasable());
             $_POST = ['bil_season_year' => (string) $year, 'bil_holders' => ['Test Person']];

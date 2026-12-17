@@ -9,7 +9,7 @@ final class BIL_WP_Scanner_Page {
 
 	/** Do not activate a money/admission endpoint before integration acceptance. */
 	public static function enabled(): bool {
-		return false;
+		return class_exists( 'WooCommerce' );
 	}
 
 	public static function register(): void {
