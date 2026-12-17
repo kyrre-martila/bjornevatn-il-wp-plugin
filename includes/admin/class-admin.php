@@ -63,6 +63,42 @@ final class BIL_WP_Admin {
 	}
 
 
+	public static function save(): void {
+		self::authorize();
+		self::require_post();
+		check_admin_referer( 'bil_save_settings' );
+		$name = isset( $_POST['club_name'] ) && is_string( $_POST['club_name'] ) ? sanitize_text_field( wp_unslash( $_POST['club_name'] ) ) : '';
+		if ( '' === $name || strlen( $name ) > 120 ) {
+			wp_die( esc_html__( 'Klubbnavnet må være mellom 1 og 120 byte.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation in normalize_days.
+		$days = BIL_WP_Match_Sales::normalize_days( wp_unslash( $_POST['match_sale_days'] ?? '' ) );
+		if ( null === $days ) {
+			wp_die( esc_html__( 'Velg et heltall mellom 0 og 365 dager.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		$settings = array(
+			'club_name'       => $name,
+			'match_sale_days' => $days,
+		);
+		foreach ( array( 'season_sale_end', 'next_season_sale_start' ) as $key ) {
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact date validation.
+			$value = BIL_WP_Seasons::normalize( wp_unslash( $_POST[ $key ] ?? null ) );
+			if ( null === $value ) {
+				wp_die( esc_html__( 'Kontroller salgsdatoene.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+			}
+			$settings[ $key ] = $value;
+		}
+		if ( isset( $_POST['season_product_id'] ) ) {
+			$raw_id = is_string( $_POST['season_product_id'] ) ? sanitize_text_field( wp_unslash( $_POST['season_product_id'] ) ) : '';
+			$id     = filter_var( $raw_id, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
+			if ( false === $id || ( $id > 0 && ! BIL_WP_Ticket_Sale::is_season_product_candidate( $id ) ) ) {
+				wp_die( esc_html__( 'Velg et gyldig enkelt WooCommerce-produkt.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+			}
+			$settings['season_product_id'] = $id;
+		}
+		self::finish( BIL_WP_Installer::save_settings( $settings ), 'bil' );
+	}
+
 	private static function require_post(): void {
 		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
 			wp_die( esc_html__( 'Bruk skjemaet for denne handlingen.', 'bjornevatn-il' ), '', array( 'response' => 405 ) );
