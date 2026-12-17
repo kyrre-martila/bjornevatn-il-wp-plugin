@@ -230,7 +230,7 @@ final class FoundationTest extends TestCase {
         $html = ob_get_clean();
         self::assertStringNotContainsString('<script>alert(1)</script>', $html);
         self::assertStringContainsString(BIL_WP_VERSION, $html);
-        self::assertStringContainsString('6 / 6', $html);
+        self::assertStringContainsString(BIL_WP_Installer::SCHEMA_VERSION . ' / ' . BIL_WP_Installer::SCHEMA_VERSION, $html);
         self::assertStringContainsString('Verv: Aktiv', $html);
         self::assertStringContainsString('Sponsorer: Aktiv', $html);
         self::assertStringContainsString('Ikke installert; ikke påkrevd', $html);
@@ -672,8 +672,8 @@ final class FoundationTest extends TestCase {
             $other_ids = BIL_WP_Issuance::reserve($other);
             self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
             self::assertTrue(BIL_WP_Issuance::activate_order($other['order_id'], $other_ids));
-            self::assertWPError(BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$other['order_item_id'] => [1]]));
-            self::assertWPError(BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [3]]));
+            self::assertWPError(BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$other['order_item_id'] => [1]]), 'bil_invalidation_failed');
+            self::assertWPError(BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [3]]), 'bil_invalidation_failed');
             self::assertSame(['review' => 0, 'revoked' => 1], BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [2]]));
             self::assertNotNull(BIL_WP_Issuance::credential_for($ids[0]));
             self::assertNull(BIL_WP_Issuance::credential_for($ids[1]));
