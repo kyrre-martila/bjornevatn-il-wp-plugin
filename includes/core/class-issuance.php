@@ -50,7 +50,7 @@ final class BIL_WP_Issuance {
 	}
 
 	/** Validate a server-owned, immutable order-line snapshot, not request data. */
-	private static function normalize( array $snapshot ): ?array {
+	public static function normalize( array $snapshot ): ?array {
 		$required = array( 'order_id', 'order_item_id', 'quantity', 'holders', 'ticket_type', 'match_id', 'season_year', 'valid_until' );
 		if ( count( $snapshot ) !== count( $required ) || array_diff( $required, array_keys( $snapshot ) ) ) {
 			return null;
@@ -60,19 +60,9 @@ final class BIL_WP_Issuance {
 				return null;
 			}
 		}
-		$names = $snapshot['holders'];
-		if ( $snapshot['quantity'] > 5 || ! is_array( $names ) || ! array_is_list( $names ) || count( $names ) !== $snapshot['quantity'] ) {
+		$names = BIL_WP_Ticket_Sale::normalize_holders( $snapshot['quantity'], $snapshot['holders'] );
+		if ( null === $names ) {
 			return null;
-		}
-		foreach ( $names as $index => $name ) {
-			if ( ! is_string( $name ) || strlen( $name ) > 800 ) {
-				return null;
-			}
-			$name = sanitize_text_field( $name );
-			if ( '' === $name || mb_strlen( $name, 'UTF-8' ) > 200 ) {
-				return null;
-			}
-			$names[ $index ] = $name;
 		}
 		if ( 'season' === $snapshot['ticket_type'] ) {
 			$year  = $snapshot['season_year'];
@@ -175,6 +165,164 @@ final class BIL_WP_Issuance {
 			return $ids;
 		} catch ( Throwable $error ) {
 			return new WP_Error( 'bil_issuance_failed', __( 'Billettene kunne ikke utstedes. Prøv igjen.', 'bjornevatn-il' ) );
+		} finally {
+			if ( $started ) {
+				$wpdb->query( 'ROLLBACK' );
+			}
+			$wpdb->suppress_errors( $previous );
+		}
+	}
+
+	/** Stable printable serial; the database ID is unique, not a scan credential. */
+	public static function season_number( int $year, int $id ): ?string {
+		return $year >= 2000 && $year <= 9999 && $id > 0 ? sprintf( 'BIL-%d-%04d', $year, $id ) : null;
+	}
+
+	/**
+	 * Activate the complete reserved order, never a partial set or revoked ticket.
+	 * Internal paid-order consumer only; refund/cancellation hooks must be completed
+	 * before this service is registered for live checkout.
+	 */
+	public static function activate_order( int $order_id, array $ids ): bool {
+		if ( $order_id <= 0 || ! $ids || count( $ids ) > BIL_WP_Ticket_Sale::MAX_HOLDERS || ! BIL_WP_Installer::ready() || null === self::key() ) {
+			return false;
+		}
+		foreach ( $ids as $id ) {
+			if ( ! is_int( $id ) || $id <= 0 ) {
+				return false;
+			}
+		}
+		sort( $ids, SORT_NUMERIC );
+		global $wpdb;
+		$table    = BIL_WP_Entitlements::table();
+		$previous = $wpdb->suppress_errors( true );
+		$started  = false;
+		try {
+			if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+				return false;
+			}
+			$started = true;
+			$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT id, state FROM %i WHERE order_id = %d ORDER BY id FOR UPDATE', $table, $order_id ), ARRAY_A );
+			if ( '' !== $wpdb->last_error || ! is_array( $rows ) || $ids !== array_map( 'intval', array_column( $rows, 'id' ) ) ) {
+				return false;
+			}
+			foreach ( $rows as $row ) {
+				if ( ! in_array( $row['state'], array( 'pending', 'active' ), true ) ) {
+					return false;
+				}
+			}
+			if ( false === $wpdb->query( $wpdb->prepare( 'UPDATE %i SET state = %s, updated_at = %s WHERE order_id = %d AND state = %s', $table, 'active', gmdate( 'Y-m-d H:i:s' ), $order_id, 'pending' ) ) ) {
+				return false;
+			}
+			if ( false === $wpdb->query( 'COMMIT' ) ) {
+				return false;
+			}
+			$started = false;
+			return true;
+		} finally {
+			if ( $started ) {
+				$wpdb->query( 'ROLLBACK' );
+			}
+			$wpdb->suppress_errors( $previous );
+		}
+	}
+
+	/** Compare-and-set only the selected active season holder before irreversible payment execution. */
+	public static function hold_refund_slot( int $id, int $order_id, int $item_id, int $slot ): bool {
+		if ( min( $id, $order_id, $item_id, $slot ) < 1 || $slot > BIL_WP_Ticket_Sale::MAX_HOLDERS || ! BIL_WP_Installer::ready() ) {
+			return false;
+		}
+		global $wpdb;
+		return 1 === $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET state = %s, updated_at = %s WHERE id = %d AND order_id = %d AND order_item_id = %d AND holder_index = %d AND ticket_type = %s AND state = %s AND NOT EXISTS (SELECT 1 FROM %i WHERE entitlement_id = %d AND accepted = 1)',
+				BIL_WP_Entitlements::table(),
+				'review',
+				gmdate( 'Y-m-d H:i:s' ),
+				$id,
+				$order_id,
+				$item_id,
+				$slot,
+				'season',
+				'active',
+				BIL_WP_Admission::table(),
+				$id
+			)
+		);
+	}
+
+	/**
+	 * Apply only monotonic, order-scoped invalidation. Review blocks credentials
+	 * until explicit holder allocation; revoked is terminal.
+	 * @return array|WP_Error Counts of changed states, excluding repeated events.
+	 */
+	public static function invalidate_order( int $order_id, string $all, array $line_states, array $revoked_slots = array() ) {
+		$error = new WP_Error( 'bil_invalidation_failed', __( 'Billettstatus kunne ikke oppdateres.', 'bjornevatn-il' ) );
+		if ( $order_id <= 0 || ! BIL_WP_Installer::ready() || ! in_array( $all, array( '', 'review', 'revoked' ), true ) ) {
+			return $error;
+		}
+		foreach ( $line_states as $item_id => $state ) {
+			if ( ! is_int( $item_id ) || $item_id <= 0 || ! in_array( $state, array( 'review', 'revoked' ), true ) ) {
+				return $error;
+			}
+		}
+		foreach ( $revoked_slots as $item_id => $slots ) {
+			if ( ! is_int( $item_id ) || $item_id <= 0 || ! is_array( $slots ) || ! array_is_list( $slots ) || ! $slots ) {
+				return $error;
+			}
+			foreach ( $slots as $slot ) {
+				if ( ! is_int( $slot ) || $slot < 1 || $slot > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
+					return $error;
+				}
+			}
+		}
+		global $wpdb;
+		$table    = BIL_WP_Entitlements::table();
+		$previous = $wpdb->suppress_errors( true );
+		$started  = false;
+		$changed  = array(
+			'review'  => 0,
+			'revoked' => 0,
+		);
+		try {
+			if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+				return $error;
+			}
+			$started = true;
+			$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT id, order_item_id, holder_index, state FROM %i WHERE order_id = %d ORDER BY id FOR UPDATE', $table, $order_id ), ARRAY_A );
+			if ( '' !== $wpdb->last_error || ! is_array( $rows ) ) {
+				return $error;
+			}
+			// Reject a slot outside the locked order rather than partially applying a plan.
+			$existing_slots = array();
+			foreach ( $rows as $row ) {
+				$existing_slots[ (int) $row['order_item_id'] ][] = (int) $row['holder_index'];
+			}
+			foreach ( $revoked_slots as $item_id => $slots ) {
+				if ( array_diff( $slots, $existing_slots[ $item_id ] ?? array() ) ) {
+					return $error;
+				}
+			}
+			foreach ( $rows as $row ) {
+				$item_id = (int) $row['order_item_id'];
+				$target  = $line_states[ $item_id ] ?? $all;
+				if ( 'revoked' === $all || in_array( (int) $row['holder_index'], $revoked_slots[ $item_id ] ?? array(), true ) ) {
+					$target = 'revoked';
+				}
+				if ( '' === $target || 'revoked' === $row['state'] || $target === $row['state'] ) {
+					continue;
+				}
+				if ( ! in_array( $row['state'], array( 'pending', 'active', 'review' ), true ) ||
+					1 !== $wpdb->query( $wpdb->prepare( 'UPDATE %i SET state = %s, updated_at = %s WHERE id = %d AND order_id = %d', $table, $target, gmdate( 'Y-m-d H:i:s' ), (int) $row['id'], $order_id ) ) ) {
+					return $error;
+				}
+				++$changed[ $target ];
+			}
+			if ( false === $wpdb->query( 'COMMIT' ) ) {
+				return $error;
+			}
+			$started = false;
+			return $changed;
 		} finally {
 			if ( $started ) {
 				$wpdb->query( 'ROLLBACK' );

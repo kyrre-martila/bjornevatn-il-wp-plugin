@@ -1,0 +1,20 @@
+{
+  "name": "bjornevatn-il/ticket-runtime",
+  "description": "Isolated ticket document rendering dependencies",
+  "license": "GPL-2.0-or-later",
+  "require": {
+    "php": "~8.3.0 || ~8.4.0",
+    "chillerlan/php-qrcode": "6.0.1",
+    "setasign/tfpdf": "1.33",
+    "ext-mbstring": "*",
+    "ext-zlib": "*"
+  },
+  "config": {
+    "allow-plugins": false,
+    "sort-packages": true,
+    "platform": {
+      "php": "8.3.0"
+    },
+    "platform-check": true
+  }
+}

@@ -8,6 +8,7 @@ final class BIL_WP_Admin {
 	public static function register(): void {
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
 		add_action( 'admin_post_bil_save_settings', array( self::class, 'save' ) );
+		add_action( 'admin_post_bil_save_ticket_settings', array( self::class, 'save_ticket_settings' ) );
 		add_action( 'admin_post_bil_install', array( self::class, 'install' ) );
 		add_action( 'admin_notices', array( self::class, 'notice' ) );
 	}
@@ -30,6 +31,7 @@ final class BIL_WP_Admin {
 		add_menu_page( 'Bjørnevatn IL', 'Bjørnevatn IL', self::capability(), 'bil', array( self::class, 'overview' ), 'dashicons-groups' );
 		add_submenu_page( 'bil', __( 'Oversikt', 'bjornevatn-il' ), __( 'Oversikt', 'bjornevatn-il' ), self::capability(), 'bil', array( self::class, 'overview' ) );
 		add_submenu_page( 'bil', __( 'Innstillinger', 'bjornevatn-il' ), __( 'Innstillinger', 'bjornevatn-il' ), self::capability(), 'bil-settings', array( self::class, 'settings' ) );
+		add_submenu_page( 'bil', __( 'Billettinnstillinger', 'bjornevatn-il' ), __( 'Billettinnstillinger', 'bjornevatn-il' ), self::capability(), 'bil-ticket-settings', array( self::class, 'ticket_settings' ) );
 		add_submenu_page( 'bil', __( 'Diagnostikk', 'bjornevatn-il' ), __( 'Diagnostikk', 'bjornevatn-il' ), self::capability(), 'bil-diagnostics', array( self::class, 'diagnostics' ) );
 	}
 
@@ -61,6 +63,33 @@ final class BIL_WP_Admin {
 		echo '</div>';
 	}
 
+	public static function ticket_settings(): void {
+		self::authorize();
+		echo '<div class="wrap"><h1>' . esc_html__( 'Billettinnstillinger', 'bjornevatn-il' ) . '</h1>';
+		if ( BIL_WP_Installer::ready() ) {
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_save_ticket_settings">';
+			wp_nonce_field( 'bil_save_ticket_settings' );
+			echo '<h2>' . esc_html__( 'Kampbilletter', 'bjornevatn-il' ) . '</h2>';
+			echo '<p><label for="bil-match-sale-days">' . esc_html__( 'Antall dager før kamp billettsalget åpner', 'bjornevatn-il' ) . '</label> <input id="bil-match-sale-days" name="match_sale_days" type="number" min="0" max="365" step="1" required value="' . esc_attr( (string) BIL_WP_Match_Sales::default_days() ) . '"></p>';
+			echo '<p class="description">' . esc_html__( 'Standard er fem kalenderdager. Salget åpner ved midnatt og stenger ved kampstart. Verdien 0 åpner på kampdagen. Kan overstyres på hver billettkamp.', 'bjornevatn-il' ) . '</p>';
+			submit_button( __( 'Lagre innstillinger', 'bjornevatn-il' ) );
+			echo '</form>';
+		}
+		echo '</div>';
+	}
+
+	public static function save_ticket_settings(): void {
+		self::authorize();
+		self::require_post();
+		check_admin_referer( 'bil_save_ticket_settings' );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation in normalize_days.
+		$days = BIL_WP_Match_Sales::normalize_days( wp_unslash( $_POST['match_sale_days'] ?? '' ) );
+		if ( null === $days ) {
+			wp_die( esc_html__( 'Velg et heltall mellom 0 og 365 dager.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		self::finish( BIL_WP_Installer::save_settings( array( 'match_sale_days' => $days ) ), 'bil-ticket-settings' );
+	}
+
 	private static function season_fields(): void {
 		$seasons = BIL_WP_Seasons::configured();
 		$fields  = array(
@@ -70,6 +99,7 @@ final class BIL_WP_Admin {
 			'valid_until' => __( 'Gyldig til', 'bjornevatn-il' ),
 		);
 		echo '<h2>' . esc_html__( 'Sesongkort', 'bjornevatn-il' ) . '</h2><p>' . esc_html__( 'Legg inn opptil to sesonger. Begge salgsdatoene er inklusive i nettstedets tidssone. La hele raden stå tom for en ubrukt sesong. Sesongkortsalg via pluginet er foreløpig ikke implementert.', 'bjornevatn-il' ) . '</p>';
+		self::season_product_field();
 		for ( $index = 0; $index < 2; ++$index ) {
 			/* translators: %d: season row number. */
 			echo '<fieldset><legend>' . esc_html( sprintf( __( 'Sesong %d', 'bjornevatn-il' ), $index + 1 ) ) . '</legend>';
@@ -82,6 +112,37 @@ final class BIL_WP_Admin {
 		}
 		$active = BIL_WP_Seasons::available_years();
 		echo '<p><strong>' . esc_html__( 'Sesonger innenfor salgsperioden:', 'bjornevatn-il' ) . '</strong> ' . esc_html( $active ? implode( ', ', $active ) : __( 'Ingen – nye sesongkort kommer snart!', 'bjornevatn-il' ) ) . '</p>';
+	}
+
+	private static function season_product_field(): void {
+		if ( ! function_exists( 'wc_get_products' ) ) {
+			echo '<p>' . esc_html__( 'Installer WooCommerce for å velge sesongkortprodukt.', 'bjornevatn-il' ) . '</p>';
+			return;
+		}
+		$current  = BIL_WP_Ticket_Sale::season_product_id();
+		$products = wc_get_products(
+			array(
+				'type'    => 'simple',
+				'status'  => array( 'publish', 'draft', 'private', 'pending' ),
+				'limit'   => 100,
+				'orderby' => 'name',
+				'order'   => 'ASC',
+			)
+		);
+		$options  = array();
+		foreach ( $products as $product ) {
+			$options[ $product->get_id() ] = $product->get_name();
+		}
+		if ( $current && ! isset( $options[ $current ] ) ) {
+			$product             = wc_get_product( $current );
+			$options[ $current ] = $product instanceof WC_Product ? $product->get_name() : __( 'Tidligere valgt produkt er ikke tilgjengelig', 'bjornevatn-il' );
+		}
+		echo '<p><label for="bil-season-product">' . esc_html__( 'Sesongkortprodukt', 'bjornevatn-il' ) . '</label> <select id="bil-season-product" name="season_product_id">';
+		echo '<option value="0">' . esc_html__( 'Ikke valgt', 'bjornevatn-il' ) . '</option>';
+		foreach ( $options as $id => $name ) {
+			echo '<option value="' . esc_attr( (string) $id ) . '"' . selected( $current, $id, false ) . '>' . esc_html( $name . ' (#' . $id . ')' ) . '</option>';
+		}
+		echo '</select></p><p class="description">' . esc_html__( 'Velg det eksisterende WooCommerce-produktet. Ingen produktdata eller priser endres her.', 'bjornevatn-il' ) . '</p>';
 	}
 
 	public static function diagnostics(): void {
@@ -154,6 +215,14 @@ final class BIL_WP_Admin {
 				wp_die( esc_html__( 'Kontroller sesongår og salgsdatoer. Fyll ut hele raden, bruk unike årstall og sørg for at salgsstart, salgsslutt og gyldighet er i riktig rekkefølge.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 			}
 			$settings['seasons'] = $seasons;
+		}
+		if ( isset( $_POST['season_product_id'] ) ) {
+			$raw_id = is_string( $_POST['season_product_id'] ) ? sanitize_text_field( wp_unslash( $_POST['season_product_id'] ) ) : '';
+			$id     = filter_var( $raw_id, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
+			if ( false === $id || ( $id > 0 && ! BIL_WP_Ticket_Sale::is_season_product_candidate( $id ) ) ) {
+				wp_die( esc_html__( 'Velg et gyldig enkelt WooCommerce-produkt.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+			}
+			$settings['season_product_id'] = $id;
 		}
 		self::finish( BIL_WP_Installer::save_settings( $settings ), 'bil-settings' );
 	}

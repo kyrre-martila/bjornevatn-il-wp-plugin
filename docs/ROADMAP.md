@@ -88,6 +88,8 @@ Phases 1–5 are the priority path for the website; they have no ticketing/payme
 
 Storage foundation: schema 5 installs a private InnoDB entitlement table with unique order-item/holder slot and credential-digest indexes. Schema 6 adds private keyed credential derivation and atomic, idempotent pending-slot reservation for validated immutable order lines. Paid order hooks, activation, refund and admission policy remain pending.
 
+Purchase input foundation: the existing settings now optionally associate one simple WooCommerce product; common season selection and holder validation produce a server-side immutable snapshot. Product forms, purchase gating, cart/order hooks and Store API compatibility remain pending.
+
 Configuration foundation: the active club settings support two explicit season years, inclusive local sale windows and a validity end date. Overlap and gaps are intentional. The WooCommerce and ticketing modules remain unregistered; product selector, issuance, eligibility and admission acceptance remain open.
 
 **Dependencies:** foundation, canonical match identity, owner payment/issuance/refund, season eligibility and privacy decisions. No sale/ticket CPT is retained solely for 0.1.0 compatibility. Resolves A04–A10/A14/A18 in the new workflows.

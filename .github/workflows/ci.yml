@@ -54,6 +54,11 @@ jobs:
       - run: composer test:unit
       - run: bash tools/setup-wp.sh
       - run: composer test:integration
+      # This private runtime intentionally requires exact reviewed versions.
+      - run: composer validate --working-dir=runtime --strict --no-check-all
+      - run: composer install --working-dir=runtime --no-dev --no-interaction --prefer-dist
+      - run: composer check-platform-reqs --working-dir=runtime --no-dev
+      - run: composer audit --working-dir=runtime --locked --no-dev
       - run: python3 tools/build.py && python3 tools/verify-build.py
       - run: bash tools/smoke-package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

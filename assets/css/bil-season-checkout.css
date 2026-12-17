@@ -1,0 +1,53 @@
+.bil-season-fields {
+    display: grid;
+    gap: 1rem;
+    margin-block: 1rem;
+}
+.bil-season-fields fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+}
+.bil-season-fields legend {
+    font-weight: 700;
+    margin-block-end: .5rem;
+}
+.bil-season-years label {
+    position: relative;
+    display: inline-block;
+    margin-inline-end: .5rem;
+    cursor: pointer;
+}
+.bil-season-years input {
+    position: absolute;
+    opacity: 0;
+}
+.bil-season-years span {
+    display: inline-block;
+    border: 2px solid #101a4c;
+    border-radius: .25rem;
+    padding: .6rem 1.25rem;
+    color: #101a4c;
+    background: #fff;
+    font-weight: 700;
+}
+.bil-season-years input:checked + span {
+    background: #ffec04;
+    color: #101a4c;
+}
+.bil-season-years input:focus-visible + span {
+    outline: 3px solid #101a4c;
+    outline-offset: 3px;
+}
+.bil-season-holders label {
+    display: grid;
+    gap: .25rem;
+    margin-block-end: .5rem;
+}
+.bil-season-holders label[hidden] {
+    display: none;
+}
+.bil-season-holders input {
+    width: 100%;
+}
