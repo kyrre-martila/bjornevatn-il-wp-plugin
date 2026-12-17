@@ -1076,6 +1076,88 @@ final class FoundationTest extends TestCase {
         }
     }
 
+
+    public function test_scanner_session_is_match_scoped_revocable_and_rate_limited(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        BIL_WP_Football::register();
+        BIL_WP_Match_Sales::register();
+        delete_option('bil_scan_attempts');
+        $kickoff = time() + HOUR_IN_SECONDS;
+        $match = wp_insert_post(['post_type' => 'bil_match', 'post_status' => 'publish', 'post_title' => 'Scanner fixture',
+            'meta_input' => ['bil_match_home' => 'Home', 'bil_match_away' => 'Away', 'bil_match_start' => $kickoff]], true);
+        self::assertIsInt($match);
+        $sale = 0;
+        $tokens = [];
+        try {
+            $sale = BIL_WP_Match_Sales::create($match);
+            self::assertIsInt($sale);
+            $code = BIL_WP_Scanner_Access::admin_code($sale);
+            self::assertMatchesRegularExpression('/^[2-9A-HJ-NP-Z]{6}$/D', $code);
+            self::assertSame(['start' => $kickoff - 2 * HOUR_IN_SECONDS, 'end' => $kickoff + 3 * HOUR_IN_SECONDS], BIL_WP_Scanner_Access::scan_window($kickoff));
+            self::assertSame($code, BIL_WP_Scanner_Access::normalize_code(' ' . strtolower($code) . ' '));
+            self::assertNull(BIL_WP_Scanner_Access::normalize_code('O0I1A2'));
+            wp_set_current_user(0);
+            self::assertNull(BIL_WP_Scanner_Access::admin_code($sale));
+            self::assertWPError(BIL_WP_Scanner_Access::admin_change($sale, 'close'), 'bil_scanner_denied');
+            self::assertNull(BIL_WP_Scanner_Access::session('invalid'));
+            foreach (['192.0.2.1', '192.0.2.2'] as $address) {
+                $token = BIL_WP_Scanner_Access::start_session($code, $address);
+                self::assertIsString($token);
+                $tokens[] = $token;
+                self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $token);
+                $session = BIL_WP_Scanner_Access::session($token);
+                self::assertSame($sale, $session['sale_id']);
+                self::assertSame($match, $session['match_id']);
+                self::assertSame($kickoff + 3 * HOUR_IN_SECONDS, $session['expires_at']);
+                self::assertNotSame($token, $session['device']);
+            }
+            self::assertNotSame(BIL_WP_Scanner_Access::session($tokens[0])['device'], BIL_WP_Scanner_Access::session($tokens[1])['device']);
+            // A midnight/five-minute boundary must not make the rate-limit regression flaky:
+            // seed the current bucket at its ceiling, retry once if the wall clock rolls over.
+            $blocked = false;
+            for ($attempt = 0; $attempt < 2; ++$attempt) {
+                $bucket = intdiv(time(), 300);
+                update_option('bil_scan_attempts', ['bucket' => $bucket, 'total' => 120, 'addresses' => []], false);
+                $result = BIL_WP_Scanner_Access::start_session($code, '192.0.2.3');
+                if (intdiv(time(), 300) === $bucket) {
+                    self::assertWPError($result, 'bil_scanner_denied');
+                    $blocked = true;
+                    break;
+                }
+                if (is_string($result)) {
+                    $tokens[] = $result;
+                }
+            }
+            self::assertTrue($blocked);
+            delete_option('bil_scan_attempts');
+            wp_set_current_user($this->admin);
+            self::assertTrue(BIL_WP_Scanner_Access::admin_change($sale, 'rotate'));
+            $new_code = BIL_WP_Scanner_Access::admin_code($sale);
+            self::assertNotSame($code, $new_code);
+            self::assertNull(BIL_WP_Scanner_Access::session($tokens[0]));
+            self::assertWPError(BIL_WP_Scanner_Access::start_session($code, '192.0.2.1'), 'bil_scanner_denied');
+            $token = BIL_WP_Scanner_Access::start_session($new_code, '192.0.2.1');
+            self::assertIsString($token);
+            $tokens[] = $token;
+            update_post_meta($match, 'bil_match_start', $kickoff + DAY_IN_SECONDS);
+            self::assertNull(BIL_WP_Scanner_Access::session($token));
+            self::assertWPError(BIL_WP_Scanner_Access::start_session($new_code, '192.0.2.1'), 'bil_scanner_denied');
+            self::assertTrue(BIL_WP_Scanner_Access::admin_change($sale, 'close'));
+            self::assertNull(BIL_WP_Scanner_Access::admin_code($sale));
+        } finally {
+            foreach ($tokens as $token) {
+                delete_transient('bil_scan_' . hash('sha256', $token));
+            }
+            delete_option('bil_scan_attempts');
+            if (is_int($sale) && $sale > 0) {
+                wp_delete_post($sale, true);
+            }
+            wp_delete_post($match, true);
+        }
+    }
+
     public function test_match_sale_calendar_days_and_invalid_values(): void {
         $original = get_option('timezone_string');
         update_option('timezone_string', 'Europe/Oslo');

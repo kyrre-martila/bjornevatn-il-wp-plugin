@@ -52,7 +52,7 @@ final class BIL_WP_Installer {
 			// A competing request may have cached options before waiting for the lock.
 			wp_cache_delete( 'alloptions', 'options' );
 			wp_cache_delete( 'notoptions', 'options' );
-			foreach ( array( 'bil_schema_version', 'bil_migration_error', 'bil_settings', 'bil_ticket_credential_key' ) as $option ) {
+			foreach ( array( 'bil_schema_version', 'bil_migration_error', 'bil_settings', 'bil_ticket_credential_key', 'bil_scan_attempts' ) as $option ) {
 				wp_cache_delete( $option, 'options' );
 			}
 			return $operation();

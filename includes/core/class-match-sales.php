@@ -283,6 +283,7 @@ final class BIL_WP_Match_Sales {
 				foreach ( $source as $key => $value ) {
 					$meta[ 'bil_match_' . $key ] = $value;
 				}
+				$meta[ BIL_WP_Scanner_Access::SEED_META ] = BIL_WP_Scanner_Access::new_seed();
 				return wp_insert_post(
 					array(
 						'post_type'   => self::TYPE,
