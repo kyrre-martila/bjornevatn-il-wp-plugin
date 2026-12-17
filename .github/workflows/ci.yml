@@ -59,6 +59,12 @@ jobs:
       - run: composer install --working-dir=runtime --no-dev --no-interaction --prefer-dist
       - run: composer check-platform-reqs --working-dir=runtime --no-dev
       - run: composer audit --working-dir=runtime --locked --no-dev
+      - name: WooCommerce season ticket integration
+        if: matrix.php == '8.3' && matrix.wordpress == '7.1.5' && matrix.database == 'mariadb:10.11'
+        run: |
+          php /tmp/bil-wp-cli.phar --allow-root --path=/tmp/bil-wordpress plugin install woocommerce --version=11.3.0 --activate
+          php /tmp/bil-wp-cli.phar --allow-root --path=/tmp/bil-wordpress plugin verify-checksums woocommerce
+          vendor/bin/phpunit --configuration phpunit-woocommerce.xml
       - run: python3 tools/build.py && python3 tools/verify-build.py
       - run: bash tools/smoke-package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
