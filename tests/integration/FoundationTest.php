@@ -591,6 +591,49 @@ final class FoundationTest extends TestCase {
         self::assertFalse(has_action('woocommerce_order_refunded', [BIL_WP_Paid_Season_Orders::class, 'invalidation_event']));
     }
 
+
+    public function test_refund_quote_components_preserve_original_paid_amounts(): void {
+        $sum = ['net' => 0, 'taxes' => [4 => 0, 9 => 0], 'total' => 0];
+        foreach ([1, 2, 3] as $slot) {
+            $parts = BIL_WP_Ticket_Sale::slot_refund_components(10001, [4 => 2501, 9 => 501], 3, $slot);
+            $sum['net'] += $parts['net'];
+            $sum['taxes'][4] += $parts['taxes'][4];
+            $sum['taxes'][9] += $parts['taxes'][9];
+            $sum['total'] += $parts['total'];
+        }
+        self::assertSame(['net' => 10001, 'taxes' => [4 => 2501, 9 => 501], 'total' => 13003], $sum);
+        self::assertNull(BIL_WP_Ticket_Sale::slot_refund_components(100, [4 => -1], 2, 1));
+        self::assertNull(BIL_WP_Ticket_Sale::slot_refund_components(100, [4 => '3'], 2, 1));
+        self::assertNull(BIL_WP_Ticket_Sale::slot_refund_components(100, [], 2, 3));
+        self::assertNull(BIL_WP_Ticket_Sale::slot_refund_components(PHP_INT_MAX, [4 => 1], 1, 1));
+    }
+
+    public function test_self_service_refund_stays_disabled_and_hold_is_exact_and_nonrepeatable(): void {
+        global $wpdb;
+        self::assertFalse(BIL_WP_Ticket_Account::refunds_enabled());
+        self::assertFalse(has_action('admin_post_bil_refund_ticket', [BIL_WP_Ticket_Account::class, 'refund']));
+        wp_set_current_user(0);
+        self::assertWPError(BIL_WP_Ticket_Account::execute_refund(1), 'bil_ticket_refund_denied');
+        self::assertTrue(BIL_WP_Installer::install());
+        $line = $this->synthetic_ticket_line();
+        $table = BIL_WP_Entitlements::table();
+        try {
+            $ids = BIL_WP_Issuance::reserve($line);
+            self::assertCount(2, $ids);
+            self::assertFalse(BIL_WP_Issuance::hold_refund_slot($ids[1], $line['order_id'], $line['order_item_id'], 2));
+            self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
+            self::assertFalse(BIL_WP_Issuance::hold_refund_slot($ids[1], $line['order_id'], $line['order_item_id'], 1));
+            self::assertFalse(BIL_WP_Issuance::hold_refund_slot($ids[1], $line['order_id'] + 1, $line['order_item_id'], 2));
+            self::assertTrue(BIL_WP_Issuance::hold_refund_slot($ids[1], $line['order_id'], $line['order_item_id'], 2));
+            self::assertFalse(BIL_WP_Issuance::hold_refund_slot($ids[1], $line['order_id'], $line['order_item_id'], 2));
+            self::assertSame(['active', 'review'], $wpdb->get_col($wpdb->prepare('SELECT state FROM %i WHERE order_id = %d ORDER BY holder_index', $table, $line['order_id'])));
+            self::assertSame(['review' => 0, 'revoked' => 1], BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [2]]));
+            self::assertSame(['active', 'revoked'], $wpdb->get_col($wpdb->prepare('SELECT state FROM %i WHERE order_id = %d ORDER BY holder_index', $table, $line['order_id'])));
+        } finally {
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+        }
+    }
+
     public function test_refund_slot_allocation_and_minor_unit_rounding(): void {
         $quantities = [41 => 3, 42 => 2];
         $refund = ['unallocated' => false, 'items' => [41 => 1], 'slots' => [41 => [2]]];

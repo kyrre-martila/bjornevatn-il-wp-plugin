@@ -227,6 +227,28 @@ final class BIL_WP_Issuance {
 		}
 	}
 
+	/** Compare-and-set only the selected active season holder before irreversible payment execution. */
+	public static function hold_refund_slot( int $id, int $order_id, int $item_id, int $slot ): bool {
+		if ( min( $id, $order_id, $item_id, $slot ) < 1 || $slot > BIL_WP_Ticket_Sale::MAX_HOLDERS || ! BIL_WP_Installer::ready() ) {
+			return false;
+		}
+		global $wpdb;
+		return 1 === $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET state = %s, updated_at = %s WHERE id = %d AND order_id = %d AND order_item_id = %d AND holder_index = %d AND ticket_type = %s AND state = %s',
+				BIL_WP_Entitlements::table(),
+				'review',
+				gmdate( 'Y-m-d H:i:s' ),
+				$id,
+				$order_id,
+				$item_id,
+				$slot,
+				'season',
+				'active'
+			)
+		);
+	}
+
 	/**
 	 * Apply only monotonic, order-scoped invalidation. Review blocks credentials
 	 * until explicit holder allocation; revoked is terminal.

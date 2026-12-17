@@ -92,6 +92,28 @@ final class BIL_WP_Ticket_Sale {
 		return intdiv( $total, $quantity ) + ( $slot <= $total % $quantity ? 1 : 0 );
 	}
 
+	/** Split the net and every tax rate separately, preserving the paid line total. */
+	public static function slot_refund_components( int $net, array $taxes, int $quantity, int $slot ): ?array {
+		$part = self::slot_refund_minor( $net, $quantity, $slot );
+		if ( null === $part ) {
+			return null;
+		}
+		$total = $part;
+		$split = array();
+		foreach ( $taxes as $rate => $tax ) {
+			if ( ! is_int( $tax ) ) {
+				return null;
+			}
+			$value = self::slot_refund_minor( $tax, $quantity, $slot );
+			if ( null === $value || $value > PHP_INT_MAX - $total ) {
+				return null;
+			}
+			$split[ $rate ] = $value;
+			$total         += $value;
+		}
+		return array( 'net' => $part, 'taxes' => $split, 'total' => $total );
+	}
+
 	/**
 	 * The caller must resolve the first eligible match from the dedicated ticketed
 	 * match post type. Null means that the authoritative query found no match,
