@@ -117,7 +117,7 @@ final class BIL_WP_Admin {
 			'valid_until' => __( 'Gyldig til', 'bjornevatn-il' ),
 		);
 		echo '<h2>' . esc_html__( 'Sesongkort', 'bjornevatn-il' ) . '</h2><p>' . esc_html__( 'Legg inn opptil to sesonger. Begge salgsdatoene er inklusive i nettstedets tidssone. La alle feltene for en ubrukt sesong stå tomme.', 'bjornevatn-il' ) . '</p>';
-		echo '<p><strong>' . esc_html__( 'Sesongkortsalg er ikke aktivert ennå.', 'bjornevatn-il' ) . '</strong> ' . esc_html__( 'Innstillingene kan klargjøres før kjøpsflyten er ferdig testet.', 'bjornevatn-il' ) . '</p>';
+		echo '<p><strong>' . esc_html__( 'Sesongkortsalg krever et virtuelt produkt og en gyldig salgsperiode.', 'bjornevatn-il' ) . '</strong> ' . esc_html__( 'Kampbillettsalg og automatisk refusjon er ikke aktivert.', 'bjornevatn-il' ) . '</p>';
 		self::season_product_field();
 		for ( $index = 0; $index < 2; ++$index ) {
 			/* translators: %d: season row number. */
@@ -175,7 +175,7 @@ final class BIL_WP_Admin {
 			'PHP'                                  => PHP_VERSION,
 			__( 'Database', 'bjornevatn-il' )      => $wpdb->db_server_info(),
 			'WordPress'                            => get_bloginfo( 'version' ),
-			'WooCommerce'                          => class_exists( 'WooCommerce' ) ? __( 'Installert; integrasjon deaktivert', 'bjornevatn-il' ) : __( 'Ikke installert; ikke påkrevd', 'bjornevatn-il' ),
+			'WooCommerce'                          => class_exists( 'WooCommerce' ) ? __( 'Installert; sesongkortintegrasjon aktiv', 'bjornevatn-il' ) : __( 'Ikke installert; ikke påkrevd', 'bjornevatn-il' ),
 		);
 		foreach ( $rows as $label => $value ) {
 			echo '<dt><strong>' . esc_html( $label ) . '</strong></dt><dd>' . esc_html( $value ) . '</dd>';

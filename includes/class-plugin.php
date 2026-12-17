@@ -33,7 +33,13 @@ final class BIL_WP_Plugin {
 	public static function boot(): void {
 		// Only implemented modules may register hooks. No automatic discovery.
 		BIL_WP_Admin::register();
-		BIL_WP_Scanner_Page::register();
+		if ( class_exists( 'WooCommerce' ) ) {
+			BIL_WP_Season_Checkout::register();
+			BIL_WP_Paid_Season_Orders::register();
+			BIL_WP_Ticket_Account::register();
+			BIL_WP_Ticket_Email::register();
+			BIL_WP_Scanner_Page::register();
+		}
 		add_filter( 'etch/dynamic_data/user', array( self::class, 'etch_user_contact' ), 10, 2 );
 		add_filter( 'woocommerce_get_breadcrumb', array( self::class, 'shop_breadcrumb' ) );
 		add_action(
@@ -98,9 +104,9 @@ final class BIL_WP_Plugin {
 			'sponsors'       => true,
 			'positions'      => true,
 			'public-data'    => false,
-			'ticketing'      => false,
-			'woocommerce'    => false,
-			'admission'      => false,
+			'ticketing'      => class_exists( 'WooCommerce' ),
+			'woocommerce'    => class_exists( 'WooCommerce' ),
+			'admission'      => BIL_WP_Scanner_Page::enabled(),
 			'rental'         => false,
 		);
 	}

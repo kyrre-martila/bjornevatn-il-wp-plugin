@@ -937,7 +937,7 @@ final class FoundationTest extends TestCase {
         self::assertStringContainsString('name="seasons[0][sale_start]" type="date" value="2026-12-01"', $tickets);
         self::assertStringContainsString('name="match_sale_days" type="number" min="0" max="365" step="1" required value="7"', $tickets);
         self::assertStringNotContainsString('name="club_name"', $tickets);
-        self::assertStringContainsString('Sesongkortsalg er ikke aktivert ennå.', $tickets);
+        self::assertStringContainsString('Sesongkortsalg krever et virtuelt produkt og en gyldig salgsperiode.', $tickets);
     }
 
     public function test_season_settings_admin_save_is_atomic_on_invalid_input(): void {
