@@ -125,15 +125,17 @@ final class BIL_WP_Paid_Season_Orders {
 	}
 
 	/**
-	 * Refunds carry item quantities, not holder-slot identities. Fully refunded
-	 * lines can be revoked; partial/amount-only refunds must not pick arbitrary names.
-	 * @param array $quantities Original purchased quantity keyed by order item ID.
-	 * @param array $refunds Normalized refund records: unallocated flag and item quantities.
+	 * Only explicitly allocated and validated refund slots identify individual
+	 * holders. Unallocated or inconsistent partial refunds retain the review hold.
+	 * @param array $quantities Original purchased quantities by order item ID.
+	 * @param array $refunds Normalized refund records, with optional explicit slots.
 	 */
 	public static function refund_plan( array $quantities, array $refunds ): array {
-		$all    = '';
-		$totals = array();
-		$states = array();
+		$all       = '';
+		$totals    = array();
+		$states    = array();
+		$slots     = array();
+		$ambiguous = array();
 		foreach ( $refunds as $refund ) {
 			if ( $refund['unallocated'] ) {
 				$all = 'review';
@@ -144,16 +146,76 @@ final class BIL_WP_Paid_Season_Orders {
 					continue;
 				}
 				$totals[ $item_id ] = ( $totals[ $item_id ] ?? 0 ) + $quantity;
+				$selected           = $refund['slots'][ $item_id ] ?? null;
+				$original           = $quantities[ $item_id ];
+				$previous           = $slots[ $item_id ] ?? array();
+				if ( $refund['unallocated'] || ! is_array( $selected ) || ! array_is_list( $selected ) ||
+					$quantity < 1 || count( $selected ) !== $quantity || $original < 1 ) {
+					$ambiguous[ $item_id ] = true;
+					continue;
+				}
+				$valid = true;
+				foreach ( $selected as $slot ) {
+					if ( ! is_int( $slot ) || $slot < 1 || $slot > $original || in_array( $slot, $previous, true ) ) {
+						$valid = false;
+						break;
+					}
+					$previous[] = $slot;
+				}
+				if ( ! $valid ) {
+					$ambiguous[ $item_id ] = true;
+					continue;
+				}
+				$slots[ $item_id ] = $previous;
 			}
 		}
 		foreach ( $totals as $item_id => $quantity ) {
-			$original           = $quantities[ $item_id ];
-			$states[ $item_id ] = $original > 0 && $quantity === $original ? 'revoked' : 'review';
+			$original = $quantities[ $item_id ];
+			if ( $original > 0 && $quantity === $original ) {
+				$states[ $item_id ] = 'revoked';
+			} elseif ( $quantity <= 0 || $quantity > $original || isset( $ambiguous[ $item_id ] ) || count( $slots[ $item_id ] ?? array() ) !== $quantity ) {
+				$states[ $item_id ] = 'review';
+			}
 		}
 		return array(
 			'all'   => $all,
 			'lines' => $states,
+			'slots' => $slots,
 		);
+	}
+
+	/** Compare an allocated refund line against the paid net and per-rate tax amounts. */
+	private static function slot_amounts_match( WC_Order_Item_Product $original, WC_Order_Item_Product $refunded, array $slots, int $quantity ): bool {
+		if ( ! array_is_list( $slots ) || ! $slots || count( $slots ) !== count( array_unique( $slots, SORT_REGULAR ) ) ) {
+			return false;
+		}
+		$paid_taxes   = $original->get_taxes()['total'];
+		$refund_taxes = $refunded->get_taxes()['total'];
+		$components   = array( array( $original->get_total(), $refunded->get_total() ) );
+		foreach ( array_unique( array_merge( array_keys( $paid_taxes ), array_keys( $refund_taxes ) ) ) as $rate ) {
+			$components[] = array( $paid_taxes[ $rate ] ?? 0, $refund_taxes[ $rate ] ?? 0 );
+		}
+		foreach ( $components as list( $paid, $refund ) ) {
+			if ( ! is_numeric( $paid ) || ! is_numeric( $refund ) || (float) $paid < 0 || (float) $refund > 0 ) {
+				return false;
+			}
+			$total    = (int) round( wc_add_number_precision( (float) $paid ) );
+			$expected = 0;
+			foreach ( $slots as $slot ) {
+				if ( ! is_int( $slot ) ) {
+					return false;
+				}
+				$part = BIL_WP_Ticket_Sale::slot_refund_minor( $total, $quantity, $slot );
+				if ( null === $part ) {
+					return false;
+				}
+				$expected += $part;
+			}
+			if ( $expected !== (int) round( wc_add_number_precision( - (float) $refund ) ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** Shared authoritative WooCommerce refund allocation for issuance and customer downloads. */
@@ -163,6 +225,7 @@ final class BIL_WP_Paid_Season_Orders {
 			return array(
 				'all'   => 'revoked',
 				'lines' => array(),
+				'slots' => array(),
 			);
 		}
 		$quantities = array();
@@ -181,6 +244,9 @@ final class BIL_WP_Paid_Season_Orders {
 			$items       = array();
 			$allocated   = 0;
 			$unallocated = false;
+			// Only an explicit private allocation on a confirmed gateway refund identifies slots.
+			$metadata    = $refund->get_refunded_payment() ? $refund->get_meta( BIL_WP_Ticket_Sale::REFUND_SLOT_META, true, 'edit' ) : null;
+			$slots       = array();
 			foreach ( $refund->get_items( array( 'line_item', 'shipping', 'fee' ) ) as $item ) {
 				$item_id = absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) );
 				if ( ! $item_id || ! array_key_exists( $item_id, $original ) ) {
@@ -196,6 +262,15 @@ final class BIL_WP_Paid_Season_Orders {
 						$quantity = absint( $raw );
 					}
 				}
+				$selected = is_array( $metadata ) ? ( $metadata[ $item_id ] ?? null ) : null;
+				if ( array_key_exists( $item_id, $items ) ) {
+					// Duplicate refund lines are not a reliable explicit allocation.
+					unset( $slots[ $item_id ] );
+				} elseif ( is_array( $selected ) && count( $selected ) === $quantity &&
+					$item instanceof WC_Order_Item_Product && $original[ $item_id ] instanceof WC_Order_Item_Product &&
+					self::slot_amounts_match( $original[ $item_id ], $item, $selected, $quantities[ $item_id ] ) ) {
+					$slots[ $item_id ] = $selected;
+				}
 				$items[ $item_id ] = ( $items[ $item_id ] ?? 0 ) + $quantity;
 				$allocated        += - ( (float) $item->get_total() + (float) $item->get_total_tax() );
 			}
@@ -206,6 +281,7 @@ final class BIL_WP_Paid_Season_Orders {
 			$refunds[] = array(
 				'unallocated' => $unallocated,
 				'items'       => $items,
+				'slots'       => $slots,
 			);
 		}
 		return self::refund_plan( $quantities, $refunds );
@@ -220,7 +296,7 @@ final class BIL_WP_Paid_Season_Orders {
 					return self::error();
 				}
 				$plan   = self::order_refund_plan( $order );
-				$result = BIL_WP_Issuance::invalidate_order( $order_id, $plan['all'], $plan['lines'] );
+				$result = BIL_WP_Issuance::invalidate_order( $order_id, $plan['all'], $plan['lines'], $plan['slots'] );
 				if ( ! is_wp_error( $result ) && ( $result['review'] || $result['revoked'] ) ) {
 					// Private order history attributes the change to the WooCommerce lifecycle event.
 					/* translators: 1: number of revoked cards, 2: number of cards awaiting holder allocation. */

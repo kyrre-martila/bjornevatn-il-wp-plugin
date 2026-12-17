@@ -8,6 +8,7 @@ final class BIL_WP_Ticket_Sale {
 	public const MAX_HOLDERS            = 5;
 	public const MAX_HOLDER_NAME_LENGTH = 30;
 	public const ORDER_SNAPSHOT_META    = '_bil_ticket_snapshot';
+	public const REFUND_SLOT_META       = '_bil_refunded_holder_slots';
 
 	/** Configured product ID is never inferred from its name or SKU. */
 	public static function season_product_id(): int {
@@ -77,6 +78,18 @@ final class BIL_WP_Ticket_Sale {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Deterministically apportion an already-paid line component in minor currency
+	 * units (net or each tax rate separately). Lowest slots receive remainder units.
+	 * Never use the current product price, and never round each slot independently.
+	 */
+	public static function slot_refund_minor( int $total, int $quantity, int $slot ): ?int {
+		if ( $total < 0 || $quantity < 1 || $quantity > self::MAX_HOLDERS || $slot < 1 || $slot > $quantity ) {
+			return null;
+		}
+		return intdiv( $total, $quantity ) + ( $slot <= $total % $quantity ? 1 : 0 );
 	}
 
 	/**

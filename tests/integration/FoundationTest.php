@@ -579,16 +579,67 @@ final class FoundationTest extends TestCase {
     public function test_refund_plan_does_not_guess_holder_identity(): void {
         $quantities = [41 => 2, 42 => 1, 43 => 0];
         $plan = static fn($refunds) => BIL_WP_Paid_Season_Orders::refund_plan($quantities, $refunds);
-        self::assertSame(['all' => '', 'lines' => [41 => 'review']], $plan([['unallocated' => false, 'items' => [41 => 1]]]));
-        self::assertSame(['all' => '', 'lines' => [41 => 'revoked', 42 => 'revoked']], $plan([
+        self::assertSame(['all' => '', 'lines' => [41 => 'review'], 'slots' => []], $plan([['unallocated' => false, 'items' => [41 => 1]]]));
+        self::assertSame(['all' => '', 'lines' => [41 => 'revoked', 42 => 'revoked'], 'slots' => []], $plan([
             ['unallocated' => false, 'items' => [41 => 1, 42 => 1]],
             ['unallocated' => false, 'items' => [41 => 1]],
         ]));
-        self::assertSame(['all' => '', 'lines' => [43 => 'review']], $plan([['unallocated' => false, 'items' => [43 => 1]]]));
-        self::assertSame(['all' => 'review', 'lines' => []], $plan([['unallocated' => true, 'items' => []]]));
-        self::assertSame(['all' => 'review', 'lines' => [42 => 'revoked']], $plan([['unallocated' => true, 'items' => [42 => 1]]]));
-        self::assertSame(['all' => '', 'lines' => [41 => 'review']], $plan([['unallocated' => false, 'items' => [41 => 3]]]));
+        self::assertSame(['all' => '', 'lines' => [43 => 'review'], 'slots' => []], $plan([['unallocated' => false, 'items' => [43 => 1]]]));
+        self::assertSame(['all' => 'review', 'lines' => [], 'slots' => []], $plan([['unallocated' => true, 'items' => []]]));
+        self::assertSame(['all' => 'review', 'lines' => [42 => 'revoked'], 'slots' => []], $plan([['unallocated' => true, 'items' => [42 => 1]]]));
+        self::assertSame(['all' => '', 'lines' => [41 => 'review'], 'slots' => []], $plan([['unallocated' => false, 'items' => [41 => 3]]]));
         self::assertFalse(has_action('woocommerce_order_refunded', [BIL_WP_Paid_Season_Orders::class, 'invalidation_event']));
+    }
+
+    public function test_refund_slot_allocation_and_minor_unit_rounding(): void {
+        $quantities = [41 => 3, 42 => 2];
+        $refund = ['unallocated' => false, 'items' => [41 => 1], 'slots' => [41 => [2]]];
+        $plan = BIL_WP_Paid_Season_Orders::refund_plan($quantities, [$refund]);
+        self::assertSame(['all' => '', 'lines' => [], 'slots' => [41 => [2]]], $plan);
+        $ticket = ['order_item_id' => 41, 'holder_index' => 2, 'state' => 'active', 'valid_until' => '2027-12-31'];
+        self::assertSame('revoked', BIL_WP_Ticket_Account::status_for($ticket, true, $plan, true, '2027-06-01'));
+        self::assertSame('active', BIL_WP_Ticket_Account::status_for(array_replace($ticket, ['holder_index' => 1]), true, $plan, true, '2027-06-01'));
+        self::assertSame('active', BIL_WP_Ticket_Account::status_for(array_replace($ticket, ['order_item_id' => 42]), true, $plan, true, '2027-06-01'));
+        $next = array_replace($refund, ['slots' => [41 => [3]]]);
+        self::assertSame(['all' => '', 'lines' => [], 'slots' => [41 => [2, 3]]], BIL_WP_Paid_Season_Orders::refund_plan($quantities, [$refund, $next]));
+        foreach ([
+            array_replace($refund, ['slots' => [41 => [4]]]),
+            array_replace($refund, ['slots' => [41 => [1, 2]]]),
+            array_replace($refund, ['slots' => [41 => ['2']]]),
+        ] as $invalid) {
+            self::assertSame(['all' => '', 'lines' => [41 => 'review'], 'slots' => []], BIL_WP_Paid_Season_Orders::refund_plan($quantities, [$invalid]));
+        }
+        $duplicate = BIL_WP_Paid_Season_Orders::refund_plan($quantities, [$refund, $refund]);
+        self::assertSame(['all' => '', 'lines' => [41 => 'review'], 'slots' => [41 => [2]]], $duplicate);
+        self::assertSame('review', BIL_WP_Ticket_Account::status_for(array_replace($ticket, ['holder_index' => 1]), true, $duplicate, true, '2027-06-01'));
+        self::assertSame([334, 334, 333], array_map(static fn($slot) => BIL_WP_Ticket_Sale::slot_refund_minor(1001, 3, $slot), [1, 2, 3]));
+        self::assertSame(0, BIL_WP_Ticket_Sale::slot_refund_minor(0, 5, 5));
+        self::assertNull(BIL_WP_Ticket_Sale::slot_refund_minor(100, 3, 4));
+        self::assertNull(BIL_WP_Ticket_Sale::slot_refund_minor(-100, 3, 1));
+    }
+
+    public function test_explicit_refund_revokes_only_selected_holder(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $line = $this->synthetic_ticket_line();
+        $other = $this->synthetic_ticket_line();
+        $table = BIL_WP_Entitlements::table();
+        try {
+            $ids = BIL_WP_Issuance::reserve($line);
+            $other_ids = BIL_WP_Issuance::reserve($other);
+            self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
+            self::assertTrue(BIL_WP_Issuance::activate_order($other['order_id'], $other_ids));
+            self::assertWPError(BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$other['order_item_id'] => [1]]));
+            self::assertWPError(BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [3]]));
+            self::assertSame(['review' => 0, 'revoked' => 1], BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [2]]));
+            self::assertNotNull(BIL_WP_Issuance::credential_for($ids[0]));
+            self::assertNull(BIL_WP_Issuance::credential_for($ids[1]));
+            self::assertNotNull(BIL_WP_Issuance::credential_for($other_ids[0]));
+            self::assertSame(['review' => 0, 'revoked' => 0], BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [2]]));
+        } finally {
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+            $wpdb->delete($table, ['order_id' => $other['order_id']]);
+        }
     }
 
     public function test_invalidation_is_order_scoped_monotonic_and_idempotent(): void {

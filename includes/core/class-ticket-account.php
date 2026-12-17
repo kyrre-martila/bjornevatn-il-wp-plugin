@@ -79,7 +79,7 @@ final class BIL_WP_Ticket_Account {
 		$state = $ticket['state'];
 		$all   = $refund_plan['all'];
 		$line  = $refund_plan['lines'][ (int) $ticket['order_item_id'] ] ?? '';
-		if ( 'revoked' === $state || 'revoked' === $all || 'revoked' === $line ) {
+		if ( 'revoked' === $state || 'revoked' === $all || 'revoked' === $line || in_array( (int) $ticket['holder_index'], $refund_plan['slots'][ (int) $ticket['order_item_id'] ] ?? array(), true ) ) {
 			return 'revoked';
 		}
 		if ( 'review' === $state || 'review' === $all || 'review' === $line ) {

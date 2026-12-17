@@ -232,7 +232,7 @@ final class BIL_WP_Issuance {
 	 * until explicit holder allocation; revoked is terminal.
 	 * @return array|WP_Error Counts of changed states, excluding repeated events.
 	 */
-	public static function invalidate_order( int $order_id, string $all, array $line_states ) {
+	public static function invalidate_order( int $order_id, string $all, array $line_states, array $revoked_slots = array() ) {
 		$error = new WP_Error( 'bil_invalidation_failed', __( 'Billettstatus kunne ikke oppdateres.', 'bjornevatn-il' ) );
 		if ( $order_id <= 0 || ! BIL_WP_Installer::ready() || ! in_array( $all, array( '', 'review', 'revoked' ), true ) ) {
 			return $error;
@@ -240,6 +240,16 @@ final class BIL_WP_Issuance {
 		foreach ( $line_states as $item_id => $state ) {
 			if ( ! is_int( $item_id ) || $item_id <= 0 || ! in_array( $state, array( 'review', 'revoked' ), true ) ) {
 				return $error;
+			}
+		}
+		foreach ( $revoked_slots as $item_id => $slots ) {
+			if ( ! is_int( $item_id ) || $item_id <= 0 || ! is_array( $slots ) || ! array_is_list( $slots ) || ! $slots ) {
+				return $error;
+			}
+			foreach ( $slots as $slot ) {
+				if ( ! is_int( $slot ) || $slot < 1 || $slot > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
+					return $error;
+				}
 			}
 		}
 		global $wpdb;
@@ -255,13 +265,24 @@ final class BIL_WP_Issuance {
 				return $error;
 			}
 			$started = true;
-			$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT id, order_item_id, state FROM %i WHERE order_id = %d ORDER BY id FOR UPDATE', $table, $order_id ), ARRAY_A );
+			$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT id, order_item_id, holder_index, state FROM %i WHERE order_id = %d ORDER BY id FOR UPDATE', $table, $order_id ), ARRAY_A );
 			if ( '' !== $wpdb->last_error || ! is_array( $rows ) ) {
 				return $error;
 			}
+			// Reject a slot outside the locked order rather than partially applying a plan.
+			$existing_slots = array();
 			foreach ( $rows as $row ) {
-				$target = $line_states[ (int) $row['order_item_id'] ] ?? $all;
-				if ( 'revoked' === $all ) {
+				$existing_slots[ (int) $row['order_item_id'] ][] = (int) $row['holder_index'];
+			}
+			foreach ( $revoked_slots as $item_id => $slots ) {
+				if ( array_diff( $slots, $existing_slots[ $item_id ] ?? array() ) ) {
+					return $error;
+				}
+			}
+			foreach ( $rows as $row ) {
+				$item_id = (int) $row['order_item_id'];
+				$target  = $line_states[ $item_id ] ?? $all;
+				if ( 'revoked' === $all || in_array( (int) $row['holder_index'], $revoked_slots[ $item_id ] ?? array(), true ) ) {
 					$target = 'revoked';
 				}
 				if ( '' === $target || 'revoked' === $row['state'] || $target === $row['state'] ) {
