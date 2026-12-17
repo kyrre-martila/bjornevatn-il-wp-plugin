@@ -77,6 +77,7 @@ final class BIL_WP_Positions {
 			)
 		);
 		add_action( 'admin_menu', array( self::class, 'menu' ), 20 );
+		add_action( 'admin_head-edit-tags.php', array( self::class, 'sort_link' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'sort_assets' ) );
 		add_action( 'wp_ajax_bil_sort_positions', array( self::class, 'save_order' ) );
 		add_action( 'show_user_profile', array( self::class, 'profile' ) );
@@ -261,6 +262,20 @@ final class BIL_WP_Positions {
 	public static function menu(): void {
 		add_submenu_page( 'bil', 'Verv', 'Verv', 'manage_options', 'edit-tags.php?taxonomy=' . self::TAXONOMY );
 		add_submenu_page( 'bil', 'Rekkefølge på verv', 'Rekkefølge på verv', 'manage_options', 'bil-position-order', array( self::class, 'sort_page' ) );
+		remove_submenu_page( 'bil', 'bil-position-order' );
+	}
+
+	public static function sort_link(): void {
+		$screen = get_current_screen();
+		if ( ! $screen || self::TAXONOMY !== $screen->taxonomy || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		add_action(
+			'admin_notices',
+			static function () {
+				echo '<p><a class="button" href="' . esc_url( admin_url( 'admin.php?page=bil-position-order' ) ) . '">Endre rekkefølge</a></p>';
+			}
+		);
 	}
 
 	public static function profile( WP_User $user ): void {

@@ -19,7 +19,8 @@ final class SeasonWooCommerceTest extends TestCase {
         $end = $today->modify('+30 days')->format('Y-m-d');
         update_option('bil_settings', [
             'season_product_id' => $product->get_id(),
-            'seasons' => [['year' => (string) $year, 'sale_start' => $today->format('Y-m-d'), 'sale_end' => $end, 'valid_until' => $end]],
+            'season_sale_end' => $today->format('Y') . '-12-31',
+            'next_season_sale_start' => '',
         ]);
         wp_set_current_user($owner);
         WC()->initialize_session();
