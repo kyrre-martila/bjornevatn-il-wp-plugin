@@ -30,7 +30,7 @@ final class FoundationTest extends TestCase {
         self::assertFalse(BIL_WP_Installer::ready());
         self::assertTrue(BIL_WP_Installer::install());
         self::assertTrue(BIL_WP_Installer::ready());
-        self::assertSame(6, (int) get_option('bil_schema_version'));
+        self::assertSame(7, (int) get_option('bil_schema_version'));
         self::assertNotSame(BIL_WP_VERSION, (string) get_option('bil_schema_version'));
         self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Synthetic club']));
         self::assertTrue(BIL_WP_Installer::install());
@@ -66,7 +66,7 @@ final class FoundationTest extends TestCase {
         add_role('administrator', 'Administrator', ['read' => true, 'manage_options' => true]);
         self::assertTrue(BIL_WP_Installer::install());
         self::assertSame(['club_name' => 'Preserve completed step'], get_option('bil_settings'));
-        self::assertSame(6, (int) get_option('bil_schema_version'));
+        self::assertSame(7, (int) get_option('bil_schema_version'));
     }
 
     public function test_unknown_future_schema_never_downgrades_or_writes(): void {
@@ -378,7 +378,7 @@ final class FoundationTest extends TestCase {
             // Upgrade/retry is nondestructive, including already existing rows.
             update_option('bil_schema_version', 4);
             self::assertTrue(BIL_WP_Installer::install());
-            self::assertSame(6, (int) get_option('bil_schema_version'));
+            self::assertSame(7, (int) get_option('bil_schema_version'));
             self::assertSame(2, (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE order_id = %d', $table, $order)));
         } finally {
             $wpdb->delete($table, ['order_id' => $order]);
@@ -1076,6 +1076,72 @@ final class FoundationTest extends TestCase {
         }
     }
 
+
+
+    public function test_admission_eligibility_uses_canonical_match_and_kickoff_date(): void {
+        $old = get_option('timezone_string');
+        update_option('timezone_string', 'Europe/Oslo');
+        try {
+            $kickoff = (new DateTimeImmutable('2027-12-31 23:30', wp_timezone()))->getTimestamp();
+            $next = (new DateTimeImmutable('2028-01-01 00:30', wp_timezone()))->getTimestamp();
+            $card = ['ticket_type' => 'season', 'season_year' => '2027', 'valid_until' => '2027-12-31', 'match_id' => null, 'state' => 'active'];
+            self::assertTrue(BIL_WP_Admission::eligible($card, 22, $kickoff));
+            self::assertTrue(BIL_WP_Admission::eligible($card, 23, $kickoff));
+            self::assertFalse(BIL_WP_Admission::eligible($card, 22, $next));
+            self::assertFalse(BIL_WP_Admission::eligible(array_replace($card, ['valid_until' => '2027-12-30']), 22, $kickoff));
+            foreach (['pending', 'review', 'revoked'] as $state) {
+                self::assertFalse(BIL_WP_Admission::eligible(array_replace($card, ['state' => $state]), 22, $kickoff));
+            }
+            $match = ['ticket_type' => 'match', 'match_id' => '22', 'season_year' => null, 'valid_until' => null, 'state' => 'active'];
+            self::assertTrue(BIL_WP_Admission::eligible($match, 22, $kickoff));
+            self::assertFalse(BIL_WP_Admission::eligible($match, 23, $kickoff));
+            $line = array_replace($this->synthetic_ticket_line(), ['ticket_type' => 'match', 'match_id' => 22, 'season_year' => null, 'valid_until' => null]);
+            $ticket = array_replace($match, ['order_id' => $line['order_id'], 'order_item_id' => $line['order_item_id'], 'holder_index' => 2, 'holder_name' => $line['holders'][1]]);
+            unset($line['order_id'], $line['order_item_id']);
+            self::assertTrue(BIL_WP_Ticket_Account::snapshot_matches($ticket, $line));
+            self::assertFalse(BIL_WP_Ticket_Account::snapshot_matches(array_replace($ticket, ['match_id' => '23']), $line));
+            self::assertSame('active', BIL_WP_Ticket_Account::status_for($ticket, true, ['all' => '', 'lines' => [], 'slots' => []], true, '2027-12-31'));
+            self::assertSame('revoked', BIL_WP_Ticket_Account::status_for($ticket, true, ['all' => '', 'lines' => [], 'slots' => [$ticket['order_item_id'] => [2]]], true, '2027-12-31'));
+        } finally {
+            update_option('timezone_string', $old);
+        }
+    }
+
+    public function test_admission_schema_enforces_one_acceptance_across_connections_and_keeps_attempts(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        self::assertTrue(BIL_WP_Admission::schema_valid());
+        $line = $this->synthetic_ticket_line();
+        $ids = BIL_WP_Issuance::reserve($line);
+        self::assertCount(2, $ids);
+        $id = $ids[0];
+        self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
+        $table = BIL_WP_Admission::table();
+        $other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $other->suppress_errors(true);
+        $record = ['entitlement_id' => $id, 'match_id' => wp_rand(1000000, 999999999),
+            'device_hash' => hash('sha256', 'synthetic device 1'), 'outcome' => 'accepted', 'accepted' => 1, 'scanned_at' => gmdate('Y-m-d H:i:s')];
+        try {
+            self::assertFalse(BIL_WP_Admission::has_used($id));
+            self::assertSame(1, $wpdb->insert($table, $record));
+            self::assertTrue(BIL_WP_Admission::has_used($id));
+            self::assertFalse(BIL_WP_Issuance::hold_refund_slot($id, $line['order_id'], $line['order_item_id'], 1));
+            self::assertFalse(BIL_WP_Admission::has_used($ids[1]));
+            // Separate SQL connection cannot accept the same entitlement for the same match.
+            self::assertFalse($other->insert($table, array_replace($record, ['device_hash' => hash('sha256', 'synthetic device 2')])));
+            self::assertSame(1, $other->insert($table, array_replace($record, ['match_id' => $record['match_id'] + 1])));
+            $duplicate = array_replace($record, ['outcome' => 'duplicate', 'accepted' => null]);
+            self::assertSame(1, $wpdb->insert($table, $duplicate));
+            self::assertSame(1, $other->insert($table, $duplicate));
+            self::assertSame('2', (string) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE entitlement_id = %d AND accepted = 1', $table, $id)));
+            self::assertSame('4', (string) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE entitlement_id = %d', $table, $id)));
+            self::assertWPError(BIL_WP_Admission::scan('not-a-session', 'not-a-code'), 'bil_admission_denied');
+        } finally {
+            $other->close();
+            $wpdb->delete($table, ['entitlement_id' => $id]);
+            $wpdb->delete(BIL_WP_Entitlements::table(), ['order_id' => $line['order_id']]);
+        }
+    }
 
     public function test_scanner_session_is_match_scoped_revocable_and_rate_limited(): void {
         self::assertTrue(BIL_WP_Installer::install());

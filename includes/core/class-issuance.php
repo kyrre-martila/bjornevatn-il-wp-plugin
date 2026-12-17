@@ -235,7 +235,7 @@ final class BIL_WP_Issuance {
 		global $wpdb;
 		return 1 === $wpdb->query(
 			$wpdb->prepare(
-				'UPDATE %i SET state = %s, updated_at = %s WHERE id = %d AND order_id = %d AND order_item_id = %d AND holder_index = %d AND ticket_type = %s AND state = %s',
+				'UPDATE %i SET state = %s, updated_at = %s WHERE id = %d AND order_id = %d AND order_item_id = %d AND holder_index = %d AND ticket_type = %s AND state = %s AND NOT EXISTS (SELECT 1 FROM %i WHERE entitlement_id = %d AND accepted = 1)',
 				BIL_WP_Entitlements::table(),
 				'review',
 				gmdate( 'Y-m-d H:i:s' ),
@@ -244,7 +244,9 @@ final class BIL_WP_Issuance {
 				$item_id,
 				$slot,
 				'season',
-				'active'
+				'active',
+				BIL_WP_Admission::table(),
+				$id
 			)
 		);
 	}

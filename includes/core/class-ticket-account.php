@@ -74,9 +74,14 @@ final class BIL_WP_Ticket_Account {
 		$snapshot['order_item_id'] = (int) $ticket['order_item_id'];
 		$line                      = BIL_WP_Issuance::normalize( $snapshot );
 		$slot                      = (int) $ticket['holder_index'];
-		return null !== $line && 'season' === $line['ticket_type'] && $slot > 0 &&
-			(int) $ticket['season_year'] === $line['season_year'] && $ticket['valid_until'] === $line['valid_until'] &&
-			isset( $line['holders'][ $slot - 1 ] ) && $line['holders'][ $slot - 1 ] === $ticket['holder_name'];
+		if ( null === $line || ( $ticket['ticket_type'] ?? 'season' ) !== $line['ticket_type'] || $slot < 1 ||
+			! isset( $line['holders'][ $slot - 1 ] ) || $line['holders'][ $slot - 1 ] !== $ticket['holder_name'] ) {
+			return false;
+		}
+		if ( 'match' === $line['ticket_type'] ) {
+			return (int) ( $ticket['match_id'] ?? 0 ) === $line['match_id'] && null === ( $ticket['season_year'] ?? null ) && null === ( $ticket['valid_until'] ?? null );
+		}
+		return null === ( $ticket['match_id'] ?? null ) && (int) $ticket['season_year'] === $line['season_year'] && $ticket['valid_until'] === $line['valid_until'];
 	}
 
 	/** Shared display and download policy: fail closed on ambiguous refund state. */
@@ -93,20 +98,24 @@ final class BIL_WP_Ticket_Account {
 		if ( 'pending' === $state ) {
 			return 'pending';
 		}
-		if ( 'active' !== $state || ! $paid || ! $snapshot_valid || '' !== $all || '' !== $line || ! is_string( $ticket['valid_until'] ) ) {
+		if ( 'active' !== $state || ! $paid || ! $snapshot_valid || '' !== $all || '' !== $line ) {
 			return 'unavailable';
 		}
-		return $ticket['valid_until'] < $today ? 'expired' : 'active';
+		$type = $ticket['ticket_type'] ?? 'season';
+		if ( 'match' === $type ) {
+			return (int) ( $ticket['match_id'] ?? 0 ) > 0 && null === ( $ticket['valid_until'] ?? null ) ? 'active' : 'unavailable';
+		}
+		return 'season' !== $type || ! is_string( $ticket['valid_until'] ) ? 'unavailable' : ( $ticket['valid_until'] < $today ? 'expired' : 'active' );
 	}
 
 	/** Shared lifecycle and item-snapshot policy for authenticated downloads and trusted delivery jobs. */
-	public static function status_for_order( array $ticket, WC_Order $order, array $plan ): string {
+	public static function status_for_order( array $ticket, WC_Order $order, array $plan, ?string $date = null ): string {
 		$item     = $order->get_item( (int) $ticket['order_item_id'] );
 		$snapshot = $item instanceof WC_Order_Item_Product && (int) $item->get_order_id() === (int) $order->get_id() ?
 			$item->get_meta( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, true, 'edit' ) : null;
 		$paid     = $order->is_paid() && $order->has_status( array( 'processing', 'completed' ) ) && null !== $order->get_date_paid();
 		$valid    = is_array( $snapshot ) && is_int( $snapshot['quantity'] ?? null ) && (string) $snapshot['quantity'] === (string) $item->get_quantity() && self::snapshot_matches( $ticket, $snapshot );
-		return self::status_for( $ticket, $paid, $plan, $valid, current_datetime()->format( 'Y-m-d' ) );
+		return self::status_for( $ticket, $paid, $plan, $valid, $date ?? current_datetime()->format( 'Y-m-d' ) );
 	}
 
 	private static function authorized_ticket( int $id ): ?array {
@@ -138,6 +147,10 @@ final class BIL_WP_Ticket_Account {
 		if ( null === $ticket ) {
 			return $error;
 		}
+		$used = BIL_WP_Admission::has_used( $id );
+		if ( false !== $used ) {
+			return is_wp_error( $used ) ? $used : $error;
+		}
 		$order = wc_get_order( (int) $ticket['order_id'] );
 		if ( ! self::owned( $order ) || 'active' !== self::status_for_order( $ticket, $order, BIL_WP_Paid_Season_Orders::order_refund_plan( $order ) ) ) {
 			return $error;
@@ -157,8 +170,8 @@ final class BIL_WP_Ticket_Account {
 
 
 	/**
-	 * Explicit release barrier. Admission checks and schedule/refund concurrency
-	 * have not been implemented; enabling account downloads must not enable money movement.
+	 * Explicit release barrier. Admission checks exist, but end-to-end schedule/refund concurrency
+	 * and gateway acceptance are not verified; enabling account downloads must not enable money movement.
 	 */
 	public static function refunds_enabled(): bool {
 		return false;

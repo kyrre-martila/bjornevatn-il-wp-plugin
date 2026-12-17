@@ -13,7 +13,7 @@ FILES = [
     'assets/css/bil-season-checkout.css', 'assets/js/bil-season-checkout.js',
     'assets/tickets/seasonticket_bg.png', 'assets/tickets/ticket_bg.png',
     'includes/core/class-sponsors.php', 'includes/core/class-positions.php',
-    'includes/core/class-football.php', 'includes/core/class-match-sales.php', 'includes/core/class-scanner-access.php', 'includes/admin/class-admin.php', 'includes/admin/class-ordering.php', 'README.md', 'LICENSE',
+    'includes/core/class-football.php', 'includes/core/class-match-sales.php', 'includes/core/class-scanner-access.php', 'includes/core/class-admission.php', 'includes/admin/class-admin.php', 'includes/admin/class-ordering.php', 'README.md', 'LICENSE',
 ]
 def package_files():
     runtime = ROOT / 'runtime'
