@@ -7,6 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class BIL_WP_Match_Sales {
 	public const TYPE          = 'bil_ticket_match';
 	private const OVERRIDE     = '_bil_ticket_sale_days';
+	private const ELAPSED      = '_bil_elapsed_ticket_kickoff';
 	private const DEFAULT_DAYS = 5;
 	private const MAX_DAYS     = 365;
 
@@ -43,14 +44,127 @@ final class BIL_WP_Match_Sales {
 		add_action( 'add_meta_boxes_' . self::TYPE, array( self::class, 'sale_box' ) );
 		add_action( 'save_post_' . self::TYPE, array( self::class, 'save_override' ) );
 		add_filter( 'wp_insert_post_data', array( self::class, 'preserve_source' ), 10, 2 );
+		add_filter( 'update_post_metadata', array( self::class, 'before_kickoff_change' ), 10, 3 );
+		add_filter( 'delete_post_metadata', array( self::class, 'before_kickoff_change' ), 10, 3 );
 	}
 
 	/** The original match relationship must not be editable via the native post form. */
 	public static function preserve_source( array $data, array $postarr ): array {
-		if ( ! empty( $postarr['ID'] ) && self::TYPE === get_post_type( (int) $postarr['ID'] ) ) {
-			$data['post_parent'] = (int) get_post_field( 'post_parent', (int) $postarr['ID'] );
+		$old = empty( $postarr['ID'] ) ? null : get_post( (int) $postarr['ID'] );
+		if ( ! ( $old instanceof WP_Post ) ) {
+			return $data;
+		}
+		if ( self::TYPE === $old->post_type ) {
+			$data['post_parent'] = (int) $old->post_parent;
+			$data['post_type']   = self::TYPE;
+			if ( 'publish' === $old->post_status && 'publish' !== $data['post_status'] && ! self::retain_elapsed( $old ) ) {
+				wp_die( esc_html__( 'Kunne ikke bevare kampens refusjonshistorikk.', 'bjornevatn-il' ), '', array( 'response' => 503 ) );
+			}
+		} elseif ( 'bil_match' === $old->post_type && 'publish' === $old->post_status && ( 'publish' !== $data['post_status'] || 'bil_match' !== $data['post_type'] ) && ! self::retain_source_elapsed( $old->ID ) ) {
+			wp_die( esc_html__( 'Kunne ikke bevare kampens refusjonshistorikk.', 'bjornevatn-il' ), '', array( 'response' => 503 ) );
 		}
 		return $data;
+	}
+
+
+	/** Preserve an elapsed kickoff before a standard WordPress metadata mutation. */
+	public static function before_kickoff_change( $check, int $id, string $key ) {
+		if ( null !== $check || 'bil_match_start' !== $key || 'bil_match' !== get_post_type( $id ) ) {
+			return $check;
+		}
+		return self::retain_source_elapsed( $id ) ? null : false;
+	}
+
+	private static function retain_source_elapsed( int $match_id ): bool {
+		$id = self::find( $match_id );
+		if ( is_wp_error( $id ) ) {
+			return false;
+		}
+		if ( 0 === $id ) {
+			return true;
+		}
+		$sale = get_post( $id );
+		return $sale instanceof WP_Post && self::retain_elapsed( $sale );
+	}
+
+	/** Only preserve starts which have actually elapsed while marked for sale. */
+	private static function retain_elapsed( WP_Post $sale ): bool {
+		if ( 'publish' !== $sale->post_status || 'publish' !== get_post_status( $sale->post_parent ) ) {
+			return true;
+		}
+		$start = filter_var( get_post_meta( $sale->post_parent, 'bil_match_start', true ), FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+		if ( false === $start ) {
+			return false;
+		}
+		if ( $start > time() ) {
+			return true;
+		}
+		// Repeated saves are harmless; never replace earlier elapsed kickoffs.
+		$history = get_post_meta( $sale->ID, self::ELAPSED, false );
+		if ( in_array( (string) $start, array_map( 'strval', $history ), true ) ) {
+			return true;
+		}
+		return false !== add_post_meta( $sale->ID, self::ELAPSED, $start );
+	}
+
+	/**
+	 * First ticketed kickoff at or after payment, within the purchased season.
+	 * Return null only after a successful query with no eligible match; errors
+	 * must never be interpreted as an empty calendar.
+	 *
+	 * @return int|null|WP_Error
+	 */
+	public static function first_refund_kickoff( int $paid_at, int $season_year, string $valid_until ) {
+		$error = new WP_Error( 'bil_refund_calendar_unavailable', __( 'Kunne ikke kontrollere refusjonsfristen mot billettkampene.', 'bjornevatn-il' ) );
+		if ( ! BIL_WP_Installer::ready() || ! post_type_exists( self::TYPE ) || ! post_type_exists( 'bil_match' ) ||
+			$paid_at <= 0 || $season_year < 2000 || $season_year > 9999 ||
+			! preg_match( '/^([2-9][0-9]{3})-([0-9]{2})-([0-9]{2})$/D', $valid_until, $parts ) ||
+			! checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] ) ) {
+			return $error;
+		}
+		global $wpdb;
+		// Bounded authoritative lookup, including inactive records with elapsed history.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Refund eligibility must not depend on cached post queries.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT ID, post_parent, post_status FROM %i WHERE post_type = %s ORDER BY ID LIMIT 5001', $wpdb->posts, self::TYPE ), ARRAY_A );
+		if ( '' !== $wpdb->last_error || ! is_array( $rows ) || count( $rows ) > 5000 ) {
+			return $error;
+		}
+		$first   = null;
+		$parents = array();
+		foreach ( $rows as $row ) {
+			$id     = (int) $row['ID'];
+			$parent = (int) $row['post_parent'];
+			if ( $parent <= 0 || isset( $parents[ $parent ] ) ) {
+				return $error;
+			}
+			$parents[ $parent ] = true;
+			if ( 'bil_match' !== get_post_type( $parent ) ) {
+				return $error;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read retained history even if the sale was unpublished.
+			$starts = $wpdb->get_col( $wpdb->prepare( 'SELECT meta_value FROM %i WHERE post_id = %d AND meta_key = %s', $wpdb->postmeta, $id, self::ELAPSED ) );
+			if ( '' !== $wpdb->last_error || ! is_array( $starts ) ) {
+				return $error;
+			}
+			if ( 'publish' === $row['post_status'] ) {
+				$source = self::source( $parent );
+				if ( null === $source || '' !== $wpdb->last_error ) {
+					return $error;
+				}
+				$starts[] = $source['start'];
+			}
+			foreach ( $starts as $value ) {
+				$kickoff = filter_var( $value, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+				if ( false === $kickoff ) {
+					return $error;
+				}
+				if ( $kickoff < $paid_at || (int) wp_date( 'Y', $kickoff ) !== $season_year || wp_date( 'Y-m-d', $kickoff ) > $valid_until ) {
+					continue;
+				}
+				$first = null === $first ? $kickoff : min( $first, $kickoff );
+			}
+		}
+		return $first;
 	}
 
 	/** Zero means midnight on match day; 1–365 count local calendar days. */

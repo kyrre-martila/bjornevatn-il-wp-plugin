@@ -955,6 +955,84 @@ final class FoundationTest extends TestCase {
         }
     }
 
+
+    public function test_purchased_season_refund_uses_only_ticket_matches_and_live_schedule(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        BIL_WP_Football::register();
+        BIL_WP_Match_Sales::register();
+        $year = (int) wp_date('Y') + 1;
+        $paid = (new DateTimeImmutable("$year-06-09 12:00", wp_timezone()))->getTimestamp();
+        $kickoff = (new DateTimeImmutable("$year-06-12 16:00", wp_timezone()))->getTimestamp();
+        $until = "$year-12-31";
+        $ids = [];
+        try {
+            foreach ([$paid + HOUR_IN_SECONDS, $kickoff] as $start) {
+                $id = wp_insert_post(['post_type' => 'bil_match', 'post_status' => 'publish', 'post_title' => 'Refund fixture',
+                    'meta_input' => ['bil_match_home' => 'Home', 'bil_match_away' => 'Away', 'bil_match_start' => $start]], true);
+                self::assertIsInt($id);
+                $ids[] = $id;
+            }
+            self::assertSame($paid + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
+            $sale = BIL_WP_Match_Sales::create($ids[1]);
+            self::assertIsInt($sale);
+            $ids[] = $sale;
+            self::assertSame($kickoff, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
+            self::assertSame($paid + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year + 1, ($year + 1) . '-12-31'));
+            self::assertSame($kickoff + 1 + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($kickoff + 1, $year, $until));
+            update_post_meta($ids[1], 'bil_match_start', $kickoff + DAY_IN_SECONDS);
+            self::assertSame($kickoff + DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
+            self::assertSame($paid + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, "$year-06-10"));
+            wp_update_post(['ID' => $sale, 'post_status' => 'draft']);
+            self::assertSame($paid + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
+            wp_update_post(['ID' => $sale, 'post_status' => 'publish']);
+            wp_update_post(['ID' => $ids[1], 'post_status' => 'draft']);
+            self::assertWPError(BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until), 'bil_refund_calendar_unavailable');
+            self::assertWPError(BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, "$year-02-30"), 'bil_refund_calendar_unavailable');
+        } finally {
+            foreach (array_reverse($ids) as $id) {
+                wp_delete_post($id, true);
+            }
+        }
+    }
+
+    public function test_elapsed_ticket_kickoff_survives_reschedule_and_sale_withdrawal(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        BIL_WP_Football::register();
+        BIL_WP_Match_Sales::register();
+        $elapsed = time() - HOUR_IN_SECONDS;
+        $paid = $elapsed - HOUR_IN_SECONDS;
+        $year = (int) wp_date('Y', $elapsed);
+        $until = "$year-12-31";
+        $future = time() + 2 * DAY_IN_SECONDS;
+        $match = wp_insert_post(['post_type' => 'bil_match', 'post_status' => 'publish', 'post_title' => 'Elapsed fixture',
+            'meta_input' => ['bil_match_home' => 'Home', 'bil_match_away' => 'Away', 'bil_match_start' => $future]], true);
+        self::assertIsInt($match);
+        $sale = 0;
+        try {
+            $sale = BIL_WP_Match_Sales::create($match);
+            self::assertIsInt($sale);
+            // Simulate a match whose recorded kickoff has now passed, without sleeping.
+            update_post_meta($match, 'bil_match_start', $elapsed);
+            self::assertSame($elapsed, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
+            update_post_meta($match, 'bil_match_start', $future);
+            self::assertSame($elapsed, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
+            wp_update_post(['ID' => $sale, 'post_status' => 'draft']);
+            self::assertSame($elapsed, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
+            self::assertSame($elapsed + 1 + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($elapsed + 1, $year, $until));
+            wp_set_current_user(0);
+            self::assertWPError(BIL_WP_Ticket_Account::refund_deadline(1), 'bil_ticket_refund_denied');
+        } finally {
+            if (is_int($sale) && $sale > 0) {
+                wp_delete_post($sale, true);
+            }
+            wp_delete_post($match, true);
+        }
+    }
+
     public function test_match_sale_calendar_days_and_invalid_values(): void {
         $original = get_option('timezone_string');
         update_option('timezone_string', 'Europe/Oslo');

@@ -105,6 +105,15 @@ final class BIL_WP_Ticket_Sale {
 		return null === $first_ticketed_kickoff ? $deadline : min( $deadline, $first_ticketed_kickoff );
 	}
 
+	/** Resolve the calendar for the purchased season, distinguishing failure from no match. */
+	public static function purchased_season_refund_deadline( int $paid_at, int $season_year, string $valid_until ) {
+		$first = BIL_WP_Match_Sales::first_refund_kickoff( $paid_at, $season_year, $valid_until );
+		if ( is_wp_error( $first ) ) {
+			return $first;
+		}
+		return self::season_refund_deadline( $paid_at, $first ) ?? new WP_Error( 'bil_refund_deadline_invalid', __( 'Ugyldig refusjonsfrist.', 'bjornevatn-il' ) );
+	}
+
 	public static function season_refund_allowed( int $paid_at, ?int $first_ticketed_kickoff, int $now ): bool {
 		$deadline = self::season_refund_deadline( $paid_at, $first_ticketed_kickoff );
 		return null !== $deadline && $now >= $paid_at && $now < $deadline;

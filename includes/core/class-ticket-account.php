@@ -120,6 +120,36 @@ final class BIL_WP_Ticket_Account {
 		return new WP_Error( 'bil_ticket_access_denied', __( 'Billetten er ikke tilgjengelig for nedlasting.', 'bjornevatn-il' ) );
 	}
 
+	/**
+	 * Internal customer eligibility check for a specific holder slot. Not a refund
+	 * endpoint: the future executor must repeat this under the payment/order lock,
+	 * check admissions and coordinate authoritative gateway execution.
+	 *
+	 * @return int|WP_Error Exclusive refund cutoff when still eligible.
+	 */
+	public static function refund_deadline( int $id ) {
+		$error  = new WP_Error( 'bil_ticket_refund_denied', __( 'Dette sesongkortet kan ikke refunderes automatisk.', 'bjornevatn-il' ) );
+		$ticket = self::authorized_ticket( $id );
+		if ( null === $ticket ) {
+			return $error;
+		}
+		$order = wc_get_order( (int) $ticket['order_id'] );
+		if ( ! self::owned( $order ) || 'active' !== self::status_for_order( $ticket, $order, BIL_WP_Paid_Season_Orders::order_refund_plan( $order ) ) ) {
+			return $error;
+		}
+		$paid = $order->get_date_paid();
+		if ( ! $paid || ! is_string( $ticket['valid_until'] ) ) {
+			return $error;
+		}
+		$paid_at  = $paid->getTimestamp();
+		$deadline = BIL_WP_Ticket_Sale::purchased_season_refund_deadline( $paid_at, (int) $ticket['season_year'], $ticket['valid_until'] );
+		if ( is_wp_error( $deadline ) ) {
+			return $deadline;
+		}
+		$now = time();
+		return $now >= $paid_at && $now < $deadline ? $deadline : $error;
+	}
+
 	/** Never accept a supplied customer ID or a bearer/order key as authorization. */
 	public static function prepare_download( int $id ) {
 		$ticket = self::authorized_ticket( $id );
