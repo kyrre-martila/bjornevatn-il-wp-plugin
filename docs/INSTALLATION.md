@@ -13,6 +13,12 @@ Plugin version is `BIL_WP_VERSION = 0.2.0`; schema version is the independent in
 
 Activation runs the installer. An authorized POST with nonce under Diagnostics explicitly retries it after failure or a future file upgrade. Ordinary public GETs, cron and admin list views never install or repair schemas. Code updates that require a newer schema block writes until that explicit installation completes. Unsupported future schema versions are rejected without downgrade.
 
+## Phase 6 storage foundation
+
+Schema 5 creates the private `{$wpdb->prefix}bil_entitlements` InnoDB table, validates required columns and full unique indexes before checkpointing, and preserves existing data on retries. No ticket CPT, WooCommerce hooks, public REST endpoint, raw credential or artifact is created. A failed or incompatible table leaves the prior version checkpoint and the existing installer error gate. Do not drop or edit the table on a live installation; investigate the schema and correct it through a reviewed migration. After upgrading, use Diagnostics to complete schema 5 if activation did not run.
+
+The holder slot is one-based by future issuance contract. An order-item/slot pair and each SHA-256 credential digest are unique; names are deliberately not unique. `match_id` and `season_year` are alternative references; `valid_until` snapshots the season validity end when issued. UTC timestamps and state are supplied by the future domain service. This migration does not issue, revoke or admit any entitlement.
+
 ## Concurrency and failure
 
 Installation and all implemented settings writes use the same database-scoped, blog-specific `GET_LOCK(name, 0)` advisory lock. Only the acquiring connection releases it in `finally`. A competing installer/write returns a busy error without changing state. A lost connection releases the lock at the database; no time-based lease can be stolen from a still-running migration. A nested installer is refused. Database accounts must support `GET_LOCK`/`RELEASE_LOCK`; disabled functions/proxies that cannot maintain a single connection are unsupported.
