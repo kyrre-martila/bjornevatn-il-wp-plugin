@@ -190,11 +190,11 @@ final class BIL_WP_Scanner_Page {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title><?php esc_html_e( 'Billettkontroll – Bjørnevatn IL', 'bjornevatn-il' ); ?></title>
-<?php
-// Print only scanner assets, not the theme's global queue or wp_head hooks.
-wp_styles()->do_items( array( 'bil-scanner' ) );
-wp_scripts()->do_items( array( 'bil-scanner' ) );
-?>
+		<?php
+		// Print only scanner assets, not the theme's global queue or wp_head hooks.
+		wp_styles()->do_items( array( 'bil-scanner' ) );
+		wp_scripts()->do_items( array( 'bil-scanner' ) );
+		?>
 </head>
 <body>
 <header class="bil-scan-header">
