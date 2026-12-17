@@ -786,8 +786,8 @@ final class FoundationTest extends TestCase {
         self::assertTrue(BIL_WP_Installer::install());
         $first = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-11-30', 'valid_until' => '2027-12-31'];
         $next = ['year' => '2028', 'sale_start' => '2027-11-15', 'sale_end' => '2028-08-31', 'valid_until' => '2028-12-31'];
-        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [$first, $next]]));
-        self::assertSame(['years' => [], 'default_year' => null, 'show_picker' => false, 'in_window' => false], BIL_WP_Ticket_Sale::season_selection('2026-11-30'));
+        self::assertTrue(BIL_WP_Installer::save_settings(['season_sale_end' => '2027-11-30', 'next_season_sale_start' => '2027-11-15']));
+        self::assertSame([2026, 2027], BIL_WP_Seasons::available_years('2026-11-30'));
         self::assertSame(['years' => [2027], 'default_year' => 2027, 'show_picker' => false, 'in_window' => true], BIL_WP_Ticket_Sale::season_selection('2027-01-01'));
         self::assertSame(['years' => [2027, 2028], 'default_year' => 2028, 'show_picker' => true, 'in_window' => true], BIL_WP_Ticket_Sale::season_selection('2027-11-15'));
         self::assertSame(['years' => [2028], 'default_year' => 2028, 'show_picker' => false, 'in_window' => true], BIL_WP_Ticket_Sale::season_selection('2027-12-01'));
@@ -806,9 +806,7 @@ final class FoundationTest extends TestCase {
 
     public function test_classic_season_form_selection_rejects_invalid_payloads(): void {
         self::assertTrue(BIL_WP_Installer::install());
-        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [
-            ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-11-30', 'valid_until' => '2027-12-31'],
-        ]]));
+        self::assertTrue(BIL_WP_Installer::save_settings(['season_sale_end' => '2027-11-30', 'next_season_sale_start' => '']));
         $date = '2027-01-01';
         $parse = static fn($year, $quantity, $names) => BIL_WP_Season_Checkout::parse_selection($year, $quantity, $names, $date);
         $valid = $parse('2027', '2', ['Synthetic Person', 'Synthetic Person', '', '', '']);
@@ -836,19 +834,19 @@ final class FoundationTest extends TestCase {
         add_filter('wp_redirect', $redirect);
         try {
             $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_settings');
-            $_POST = ['club_name' => 'Changed club', 'season_product_id' => '0', 'seasons' => [], 'match_sale_days' => '99'];
+            $_POST = ['club_name' => 'Changed club', 'season_product_id' => '0', 'season_sale_end' => '', 'next_season_sale_start' => '', 'match_sale_days' => '99'];
             try {
                 BIL_WP_Admin::save();
                 self::fail('Expected redirect');
             } catch (RuntimeException $error) {
                 self::assertSame(302, $error->getCode());
-                self::assertSame(admin_url('admin.php?page=bil-settings'), $error->getMessage());
+                self::assertSame(admin_url('admin.php?page=bil'), $error->getMessage());
             }
             self::assertSame(['club_name' => 'Changed club', 'season_product_id' => 123], get_option('bil_settings'));
 
             $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_ticket_settings');
             foreach (['456', ['456'], '-1'] as $invalid) {
-                $_POST = ['match_sale_days' => '6', 'seasons' => [], 'season_product_id' => $invalid];
+                $_POST = ['match_sale_days' => '6', 'season_sale_end' => '', 'next_season_sale_start' => '', 'season_product_id' => $invalid];
                 try {
                     BIL_WP_Admin::save_ticket_settings();
                     self::fail('Invalid product accepted');
@@ -858,7 +856,7 @@ final class FoundationTest extends TestCase {
                 self::assertSame(['club_name' => 'Changed club', 'season_product_id' => 123], get_option('bil_settings'));
             }
             // No WooCommerce selector is rendered; omitting the product preserves it.
-            $_POST = ['match_sale_days' => '6', 'seasons' => []];
+            $_POST = ['match_sale_days' => '6', 'season_sale_end' => '', 'next_season_sale_start' => ''];
             try {
                 BIL_WP_Admin::save_ticket_settings();
                 self::fail('Expected redirect');
@@ -872,50 +870,23 @@ final class FoundationTest extends TestCase {
         }
     }
 
-    public function test_season_windows_overlap_gap_and_new_year_without_rollover(): void {
+    public function test_season_windows_overlap_gap_and_rollover(): void {
         self::assertTrue(BIL_WP_Installer::install());
-        $first = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-11-30', 'valid_until' => '2027-12-31'];
-        $next = ['year' => '2028', 'sale_start' => '2027-11-15', 'sale_end' => '2028-08-31', 'valid_until' => '2028-12-31'];
-        self::assertSame([], BIL_WP_Seasons::available_years('2026-12-01'));
-        self::assertSame([$first, $next], BIL_WP_Seasons::normalize([$next, $first]));
-        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [$first, $next]]));
-        foreach ([
-            '2026-11-30' => [],
-            '2026-12-01' => [2027],
-            '2027-01-01' => [2027],
-            '2027-11-14' => [2027],
-            '2027-11-15' => [2027, 2028],
-            '2027-11-30' => [2027, 2028],
-            '2027-12-01' => [2028],
-            '2028-08-31' => [2028],
-            '2028-09-01' => [],
-        ] as $date => $expected) {
-            self::assertSame($expected, BIL_WP_Seasons::available_years($date), $date);
+        self::assertSame([], BIL_WP_Seasons::available_years('2027-01-01'));
+        self::assertTrue(BIL_WP_Installer::save_settings(['season_sale_end' => '2027-11-30', 'next_season_sale_start' => '2027-11-15']));
+        foreach (['2027-01-01' => [2027], '2027-11-15' => [2027, 2028], '2027-11-30' => [2027, 2028], '2027-12-01' => [2028], '2028-01-01' => [2028]] as $date => $expected) {
+            self::assertSame($expected, BIL_WP_Seasons::available_years($date));
         }
-        self::assertTrue(BIL_WP_Installer::save_settings(['club_name' => 'Edited club']));
-        self::assertSame([$first, $next], BIL_WP_Seasons::configured());
-        $next['sale_start'] = '2027-12-05';
-        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [$first, $next]]));
+        self::assertTrue(BIL_WP_Installer::save_settings(['next_season_sale_start' => '2027-12-05']));
         self::assertSame([], BIL_WP_Seasons::available_years('2027-12-01'));
         self::assertSame([2028], BIL_WP_Seasons::available_years('2027-12-05'));
-        update_option('bil_settings', ['seasons' => [$first, $first]]);
-        self::assertSame([], BIL_WP_Seasons::available_years('2027-01-01'));
     }
 
     public function test_season_settings_reject_invalid_shapes_and_dates(): void {
-        $row = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-08-31', 'valid_until' => '2027-12-31'];
-        foreach ([
-            'invalid', [$row, $row], [$row, $row, $row],
-            [array_replace($row, ['sale_start' => '2027-02-29'])],
-            [array_replace($row, ['sale_end' => '2026-11-30'])],
-            [array_replace($row, ['valid_until' => '2027-08-30'])],
-            [array_replace($row, ['year' => ['2027']])],
-            [array_replace($row, ['sale_start' => ''])],
-            [array_replace($row, ['year' => '2027<script>'])],
-        ] as $invalid) {
+        foreach ([null, [], 'invalid', '2027-02-29', '2027-13-01'] as $invalid) {
             self::assertNull(BIL_WP_Seasons::normalize($invalid));
         }
-        self::assertSame([], BIL_WP_Seasons::normalize([array_fill_keys(array_keys($row), '')]));
+        self::assertSame('', BIL_WP_Seasons::normalize(''));
     }
 
     public function test_ticket_settings_render_together_without_woo(): void {
@@ -923,7 +894,7 @@ final class FoundationTest extends TestCase {
         wp_set_current_user(0);
         wp_set_current_user($this->admin);
         $row = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-08-31', 'valid_until' => '2027-12-31'];
-        self::assertTrue(BIL_WP_Installer::save_settings(['seasons' => [$row], 'match_sale_days' => 7]));
+        self::assertTrue(BIL_WP_Installer::save_settings(['season_sale_end' => '2027-08-31', 'next_season_sale_start' => '2027-12-01', 'match_sale_days' => 7]));
         ob_start();
         BIL_WP_Admin::settings();
         $general = ob_get_clean();
@@ -934,10 +905,10 @@ final class FoundationTest extends TestCase {
         BIL_WP_Admin::ticket_settings();
         $tickets = ob_get_clean();
         self::assertStringContainsString('value="bil_save_ticket_settings"', $tickets);
-        self::assertStringContainsString('name="seasons[0][sale_start]" type="date" value="2026-12-01"', $tickets);
+        self::assertStringContainsString('name="next_season_sale_start" type="date" value="2027-12-01"', $tickets);
         self::assertStringContainsString('name="match_sale_days" type="number" min="0" max="365" step="1" required value="7"', $tickets);
         self::assertStringNotContainsString('name="club_name"', $tickets);
-        self::assertStringContainsString('Sesongkortsalg krever et virtuelt produkt og en gyldig salgsperiode.', $tickets);
+        self::assertStringNotContainsString('name="seasons[', $tickets);
     }
 
     public function test_season_settings_admin_save_is_atomic_on_invalid_input(): void {
@@ -946,7 +917,7 @@ final class FoundationTest extends TestCase {
         wp_set_current_user($this->admin);
         $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_ticket_settings');
         $row = ['year' => '2027', 'sale_start' => '2026-12-01', 'sale_end' => '2027-08-31', 'valid_until' => '2027-12-31'];
-        $_POST = ['match_sale_days' => '7', 'seasons' => [$row], 'season_product_id' => '0', 'club_name' => 'Must not be saved'];
+        $_POST = ['match_sale_days' => '7', 'season_sale_end' => '2027-08-31', 'next_season_sale_start' => '2027-12-01', 'season_product_id' => '0', 'club_name' => 'Must not be saved'];
         $redirect = static function ($location) { throw new RuntimeException($location, 302); };
         add_filter('wp_redirect', $redirect);
         try {
@@ -957,14 +928,14 @@ final class FoundationTest extends TestCase {
                 self::assertSame(302, $error->getCode());
                 self::assertSame(admin_url('admin.php?page=bil-ticket-settings'), $error->getMessage());
             }
-            self::assertSame([$row], BIL_WP_Seasons::configured());
-            $expected = ['club_name' => 'Bjørnevatn IL', 'match_sale_days' => 7, 'seasons' => [$row], 'season_product_id' => 0];
+            self::assertSame('2027-08-31', get_option('bil_settings')['season_sale_end']);
+            $expected = ['club_name' => 'Bjørnevatn IL', 'match_sale_days' => 7, 'season_sale_end' => '2027-08-31', 'next_season_sale_start' => '2027-12-01', 'season_product_id' => 0];
             self::assertSame($expected, get_option('bil_settings'));
             foreach ([
-                ['match_sale_days' => '8', 'seasons' => [array_replace($row, ['sale_end' => 'not a date'])]],
-                ['match_sale_days' => '366', 'seasons' => []],
+                ['match_sale_days' => '8', 'season_sale_end' => 'not a date', 'next_season_sale_start' => ''],
+                ['match_sale_days' => '366', 'season_sale_end' => '', 'next_season_sale_start' => ''],
                 ['match_sale_days' => '8'],
-                ['match_sale_days' => '8', 'seasons' => [], 'season_product_id' => '-1'],
+                ['match_sale_days' => '8', 'season_sale_end' => '', 'next_season_sale_start' => '', 'season_product_id' => '-1'],
             ] as $invalid) {
                 $_POST = $invalid;
                 try {
@@ -977,7 +948,7 @@ final class FoundationTest extends TestCase {
             }
             // The general settings nonce must not authorize the ticket action.
             $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_settings');
-            $_POST = ['match_sale_days' => '8', 'seasons' => []];
+            $_POST = ['match_sale_days' => '8', 'season_sale_end' => '', 'next_season_sale_start' => ''];
             try {
                 BIL_WP_Admin::save_ticket_settings();
                 self::fail('Wrong nonce accepted');

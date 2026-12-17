@@ -28,9 +28,9 @@ final class BIL_WP_Admin {
 	}
 
 	public static function menu(): void {
-		add_menu_page( 'Bjørnevatn IL', 'Bjørnevatn IL', self::capability(), 'bil', array( self::class, 'overview' ), 'dashicons-groups' );
-		add_submenu_page( 'bil', __( 'Oversikt', 'bjornevatn-il' ), __( 'Oversikt', 'bjornevatn-il' ), self::capability(), 'bil', array( self::class, 'overview' ) );
-		add_submenu_page( 'bil', __( 'Innstillinger', 'bjornevatn-il' ), __( 'Innstillinger', 'bjornevatn-il' ), self::capability(), 'bil-settings', array( self::class, 'settings' ) );
+		add_menu_page( 'Bjørnevatn IL', 'Bjørnevatn IL', self::capability(), 'bil', array( self::class, 'settings' ), 'dashicons-groups' );
+
+		add_submenu_page( 'bil', __( 'Innstillinger', 'bjornevatn-il' ), __( 'Innstillinger', 'bjornevatn-il' ), self::capability(), 'bil', array( self::class, 'settings' ) );
 		add_submenu_page( 'bil', __( 'Billettinnstillinger', 'bjornevatn-il' ), __( 'Billettinnstillinger', 'bjornevatn-il' ), self::capability(), 'bil-ticket-settings', array( self::class, 'ticket_settings' ) );
 		add_submenu_page( 'bil', __( 'Diagnostikk', 'bjornevatn-il' ), __( 'Diagnostikk', 'bjornevatn-il' ), self::capability(), 'bil-diagnostics', array( self::class, 'diagnostics' ) );
 	}
@@ -41,10 +41,6 @@ final class BIL_WP_Admin {
 		}
 	}
 
-	public static function overview(): void {
-		self::authorize();
-		echo '<div class="wrap"><h1>Bjørnevatn IL</h1><p>' . esc_html__( 'Administrer lag og kamper. Sponsorer, billetter og utleie kommer senere.', 'bjornevatn-il' ) . '</p></div>';
-	}
 
 	public static function settings(): void {
 		self::authorize();
@@ -90,13 +86,14 @@ final class BIL_WP_Admin {
 			wp_die( esc_html__( 'Velg et heltall mellom 0 og 365 dager.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
 		$settings = array( 'match_sale_days' => $days );
-		// Exact shape, allowed characters, real dates, ordering and unique years are validated by normalize().
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$seasons = BIL_WP_Seasons::normalize( wp_unslash( $_POST['seasons'] ?? null ) );
-		if ( null === $seasons ) {
-			wp_die( esc_html__( 'Kontroller sesongår og salgsdatoer. Fyll ut hele raden, bruk unike årstall og sørg for at salgsstart, salgsslutt og gyldighet er i riktig rekkefølge.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		foreach ( array( 'season_sale_end', 'next_season_sale_start' ) as $key ) {
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact date validation.
+			$value = BIL_WP_Seasons::normalize( wp_unslash( $_POST[ $key ] ?? null ) );
+			if ( null === $value ) {
+				wp_die( esc_html__( 'Kontroller salgsdatoene.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+			}
+			$settings[ $key ] = $value;
 		}
-		$settings['seasons'] = $seasons;
 		if ( isset( $_POST['season_product_id'] ) ) {
 			$raw_id = is_string( $_POST['season_product_id'] ) ? sanitize_text_field( wp_unslash( $_POST['season_product_id'] ) ) : '';
 			$id     = filter_var( $raw_id, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
@@ -109,26 +106,14 @@ final class BIL_WP_Admin {
 	}
 
 	private static function season_fields(): void {
-		$seasons = BIL_WP_Seasons::configured();
-		$fields  = array(
-			'year'        => __( 'Sesongår', 'bjornevatn-il' ),
-			'sale_start'  => __( 'Salgsstart', 'bjornevatn-il' ),
-			'sale_end'    => __( 'Siste salgsdato', 'bjornevatn-il' ),
-			'valid_until' => __( 'Gyldig til', 'bjornevatn-il' ),
-		);
-		echo '<h2>' . esc_html__( 'Sesongkort', 'bjornevatn-il' ) . '</h2><p>' . esc_html__( 'Legg inn opptil to sesonger. Begge salgsdatoene er inklusive i nettstedets tidssone. La alle feltene for en ubrukt sesong stå tomme.', 'bjornevatn-il' ) . '</p>';
-		echo '<p><strong>' . esc_html__( 'Sesongkortsalg krever et virtuelt produkt og en gyldig salgsperiode.', 'bjornevatn-il' ) . '</strong> ' . esc_html__( 'Kampbillettsalg og automatisk refusjon er ikke aktivert.', 'bjornevatn-il' ) . '</p>';
+		$settings = get_option( 'bil_settings', array() );
+		echo '<h2>' . esc_html__( 'Sesongkort', 'bjornevatn-il' ) . '</h2>';
 		self::season_product_field();
-		for ( $index = 0; $index < 2; ++$index ) {
-			/* translators: %d: season row number. */
-			echo '<fieldset><legend><strong>' . esc_html( sprintf( __( 'Sesong %d', 'bjornevatn-il' ), $index + 1 ) ) . '</strong></legend>';
-			foreach ( $fields as $key => $label ) {
-				$id = 'bil-season-' . $index . '-' . $key;
-				echo '<p><label for="' . esc_attr( $id ) . '" style="display:block">' . esc_html( $label ) . '</label> ';
-				echo '<input class="regular-text" style="width:100%;max-width:18rem;box-sizing:border-box;min-width:0" id="' . esc_attr( $id ) . '" name="' . esc_attr( 'seasons[' . $index . '][' . $key . ']' ) . '" type="' . esc_attr( 'year' === $key ? 'number' : 'date' ) . '" value="' . esc_attr( $seasons[ $index ][ $key ] ?? '' ) . '"' . ( 'year' === $key ? ' min="2000" max="9999" step="1"' : '' ) . '></p>';
-			}
-			echo '</fieldset>';
+		foreach ( array( 'season_sale_end' => __( 'Siste salgsdato for årets sesongkort', 'bjornevatn-il' ), 'next_season_sale_start' => __( 'Salgsstart for neste års sesongkort', 'bjornevatn-il' ) ) as $key => $label ) {
+			echo '<p><label for="' . esc_attr( $key ) . '" style="display:block">' . esc_html( $label ) . '</label>';
+			echo '<input class="regular-text" style="width:100%;max-width:18rem" id="' . esc_attr( $key ) . '" name="' . esc_attr( $key ) . '" type="date" value="' . esc_attr( $settings[ $key ] ?? '' ) . '"></p>';
 		}
+		echo '<p class="description">' . esc_html__( 'Dag og måned gjentas hvert år. Tomt felt deaktiverer den aktuelle salgsperioden.', 'bjornevatn-il' ) . '</p>';
 		$active = BIL_WP_Seasons::available_years();
 		echo '<p><strong>' . esc_html__( 'Sesonger innenfor salgsperioden:', 'bjornevatn-il' ) . '</strong> ' . esc_html( $active ? implode( ', ', $active ) : __( 'Ingen – nye sesongkort kommer snart!', 'bjornevatn-il' ) ) . '</p>';
 	}
@@ -225,7 +210,7 @@ final class BIL_WP_Admin {
 		if ( '' === $name || strlen( $name ) > 120 ) {
 			wp_die( esc_html__( 'Klubbnavnet må være mellom 1 og 120 byte.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
-		self::finish( BIL_WP_Installer::save_settings( array( 'club_name' => $name ) ), 'bil-settings' );
+		self::finish( BIL_WP_Installer::save_settings( array( 'club_name' => $name ) ), 'bil' );
 	}
 
 	private static function require_post(): void {
