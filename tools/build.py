@@ -9,7 +9,7 @@ import json
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     'bjornevatn-il-wp-plugin.php', 'includes/class-plugin.php',
-    'includes/core/class-capabilities.php', 'includes/core/class-installer.php', 'includes/core/class-seasons.php', 'includes/core/class-entitlements.php', 'includes/core/class-issuance.php', 'includes/core/class-ticket-sale.php', 'includes/core/class-season-checkout.php', 'includes/core/class-paid-season-orders.php', 'includes/core/class-ticket-pdf.php', 'includes/core/class-ticket-account.php',
+    'includes/core/class-capabilities.php', 'includes/core/class-installer.php', 'includes/core/class-seasons.php', 'includes/core/class-entitlements.php', 'includes/core/class-issuance.php', 'includes/core/class-ticket-sale.php', 'includes/core/class-season-checkout.php', 'includes/core/class-paid-season-orders.php', 'includes/core/class-ticket-pdf.php', 'includes/core/class-ticket-account.php', 'includes/core/class-ticket-email.php',
     'assets/css/bil-season-checkout.css', 'assets/js/bil-season-checkout.js',
     'assets/tickets/seasonticket_bg.png', 'assets/tickets/ticket_bg.png',
     'includes/core/class-sponsors.php', 'includes/core/class-positions.php',

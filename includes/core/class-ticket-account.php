@@ -94,7 +94,8 @@ final class BIL_WP_Ticket_Account {
 		return $ticket['valid_until'] < $today ? 'expired' : 'active';
 	}
 
-	private static function status( array $ticket, WC_Order $order, array $plan ): string {
+	/** Shared lifecycle and item-snapshot policy for authenticated downloads and trusted delivery jobs. */
+	public static function status_for_order( array $ticket, WC_Order $order, array $plan ): string {
 		$item     = $order->get_item( (int) $ticket['order_item_id'] );
 		$snapshot = $item instanceof WC_Order_Item_Product && (int) $item->get_order_id() === (int) $order->get_id() ?
 			$item->get_meta( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, true, 'edit' ) : null;
@@ -109,7 +110,7 @@ final class BIL_WP_Ticket_Account {
 		}
 		$ticket = self::ticket( $id );
 		$order  = null !== $ticket ? wc_get_order( (int) $ticket['order_id'] ) : false;
-		if ( ! self::owned( $order ) || 'active' !== self::status( $ticket, $order, BIL_WP_Paid_Season_Orders::order_refund_plan( $order ) ) ) {
+		if ( ! self::owned( $order ) || 'active' !== self::status_for_order( $ticket, $order, BIL_WP_Paid_Season_Orders::order_refund_plan( $order ) ) ) {
 			return null;
 		}
 		return $ticket;
@@ -228,7 +229,7 @@ final class BIL_WP_Ticket_Account {
 					$entries[] = array(
 						'ticket' => $ticket,
 						'number' => $number,
-						'status' => self::status( $ticket, $order, $plan ),
+						'status' => self::status_for_order( $ticket, $order, $plan ),
 					);
 				}
 			}

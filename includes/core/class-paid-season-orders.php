@@ -23,6 +23,8 @@ final class BIL_WP_Paid_Season_Orders {
 				// Private order note only, no holder names or QR credentials.
 				$order->add_order_note( __( 'BIL: Sesongkort kunne ikke utstedes automatisk. Kontroller ordren før ny utstedelse.', 'bjornevatn-il' ) );
 			}
+		} elseif ( $result ) {
+			BIL_WP_Ticket_Email::queue( $order_id );
 		}
 	}
 
@@ -106,7 +108,7 @@ final class BIL_WP_Paid_Season_Orders {
 	}
 
 	/** Serialize our payment/refund consumers for the same order across requests. */
-	private static function with_order_lock( int $order_id, callable $callback ) {
+	public static function with_order_lock( int $order_id, callable $callback ) {
 		if ( $order_id <= 0 || ! function_exists( 'wc_get_order' ) ) {
 			return self::error();
 		}

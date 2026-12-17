@@ -491,6 +491,21 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_ticket_email_retry_barrier_and_dormant_hooks(): void {
+        self::assertFalse(has_action('bil_send_season_tickets', [BIL_WP_Ticket_Email::class, 'run']));
+        self::assertTrue(BIL_WP_Ticket_Email::may_attempt('', 1));
+        self::assertFalse(BIL_WP_Ticket_Email::may_attempt('', 0));
+        self::assertFalse(BIL_WP_Ticket_Email::may_attempt('', 4));
+        self::assertFalse(BIL_WP_Ticket_Email::may_attempt(['state' => 'failed', 'attempt' => 1], 1));
+        self::assertTrue(BIL_WP_Ticket_Email::may_attempt(['state' => 'failed', 'attempt' => 1], 2));
+        self::assertTrue(BIL_WP_Ticket_Email::may_attempt(['state' => 'failed', 'attempt' => 2], 3));
+        self::assertFalse(BIL_WP_Ticket_Email::may_attempt(['state' => 'failed', 'attempt' => 3], 4));
+        foreach (['sending', 'sent', 'blocked', 'unexpected'] as $state) {
+            self::assertFalse(BIL_WP_Ticket_Email::may_attempt(['state' => $state, 'attempt' => 1], 2));
+        }
+        self::assertFalse(BIL_WP_Ticket_Email::may_attempt(['state' => 'failed', 'attempt' => -1], 2));
+    }
+
     public function test_ticket_account_is_dormant_and_denies_anonymous_download(): void {
         self::assertFalse(has_action('admin_post_bil_download_ticket', [BIL_WP_Ticket_Account::class, 'download']));
         self::assertFalse(has_action('woocommerce_account_bil-tickets_endpoint', [BIL_WP_Ticket_Account::class, 'render']));
