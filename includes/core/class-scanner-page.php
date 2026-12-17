@@ -148,10 +148,21 @@ final class BIL_WP_Scanner_Page {
 			wp_send_json( array( 'error' => $denied ? 'session_ended' : 'unavailable' ), $denied ? 401 : 503 );
 		}
 		if ( 'duplicate' === ( $result['outcome'] ?? null ) ) {
-			wp_send_json( array( 'outcome' => 'duplicate', 'time' => get_date_from_gmt( $result['first_scanned_at'], 'H:i' ) ) );
+			wp_send_json(
+				array(
+					'outcome' => 'duplicate',
+					'time'    => get_date_from_gmt( $result['first_scanned_at'], 'H:i' ),
+				)
+			);
 		}
 		if ( 'accepted' === ( $result['outcome'] ?? null ) ) {
-			wp_send_json( array( 'outcome' => 'accepted', 'name' => $result['holder_name'], 'type' => $result['ticket_type'] ) );
+			wp_send_json(
+				array(
+					'outcome' => 'accepted',
+					'name'    => $result['holder_name'],
+					'type'    => $result['ticket_type'],
+				)
+			);
 		}
 		if ( 'invalid' === ( $result['outcome'] ?? null ) ) {
 			wp_send_json( array( 'outcome' => 'invalid' ) );
@@ -168,9 +179,9 @@ final class BIL_WP_Scanner_Page {
 		$session = BIL_WP_Scanner_Access::session( self::cookie_token() );
 		$match   = null === $session ? null : self::match_label( $session );
 		$active  = null !== $match;
-		$css     = plugins_url( 'assets/css/bil-scanner.css', BIL_WP_FILE );
-		$decoder = plugins_url( 'assets/vendor/jsqr/jsQR.js', BIL_WP_FILE );
-		$js      = plugins_url( 'assets/js/bil-scanner.js', BIL_WP_FILE );
+		wp_enqueue_style( 'bil-scanner', plugins_url( 'assets/css/bil-scanner.css', BIL_WP_FILE ), array(), BIL_WP_VERSION );
+		wp_enqueue_script( 'bil-scanner-jsqr', plugins_url( 'assets/vendor/jsqr/jsQR.js', BIL_WP_FILE ), array(), '1.4.0', array( 'strategy' => 'defer' ) );
+		wp_enqueue_script( 'bil-scanner', plugins_url( 'assets/js/bil-scanner.js', BIL_WP_FILE ), array( 'bil-scanner-jsqr' ), BIL_WP_VERSION, array( 'strategy' => 'defer' ) );
 		?>
 <!doctype html>
 <html lang="nb">
@@ -179,9 +190,11 @@ final class BIL_WP_Scanner_Page {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title><?php esc_html_e( 'Billettkontroll – Bjørnevatn IL', 'bjornevatn-il' ); ?></title>
-<link rel="stylesheet" href="<?php echo esc_url( add_query_arg( 'ver', BIL_WP_VERSION, $css ) ); ?>">
-<script defer src="<?php echo esc_url( $decoder ); ?>"></script>
-<script defer src="<?php echo esc_url( add_query_arg( 'ver', BIL_WP_VERSION, $js ) ); ?>"></script>
+<?php
+// Print only scanner assets, not the theme's global queue or wp_head hooks.
+wp_styles()->do_items( array( 'bil-scanner' ) );
+wp_scripts()->do_items( array( 'bil-scanner' ) );
+?>
 </head>
 <body>
 <header class="bil-scan-header">

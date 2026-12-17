@@ -111,7 +111,11 @@ final class BIL_WP_Ticket_Sale {
 			$split[ $rate ] = $value;
 			$total         += $value;
 		}
-		return array( 'net' => $part, 'taxes' => $split, 'total' => $total );
+		return array(
+			'net'   => $part,
+			'taxes' => $split,
+			'total' => $total,
+		);
 	}
 
 	/**

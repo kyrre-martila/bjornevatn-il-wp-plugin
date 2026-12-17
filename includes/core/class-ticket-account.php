@@ -281,7 +281,12 @@ final class BIL_WP_Ticket_Account {
 		$order_id = (int) $order->get_id();
 		$item_id  = (int) $ticket['order_item_id'];
 		$slot     = (int) $ticket['holder_index'];
-		$marker   = array( 'ticket_id' => $id, 'item_id' => $item_id, 'slot' => $slot, 'amount' => $quote['amount'] );
+		$marker   = array(
+			'ticket_id' => $id,
+			'item_id'   => $item_id,
+			'slot'      => $slot,
+			'amount'    => $quote['amount'],
+		);
 		try {
 			// Persist before calling the gateway; never retry an uncertain payment outcome automatically.
 			$order->update_meta_data( self::REFUND_PENDING, $marker );
@@ -317,7 +322,13 @@ final class BIL_WP_Ticket_Account {
 						'order_id'           => $order_id,
 						'amount'             => $quote['amount'],
 						'reason'             => __( 'Refusjon av sesongkort', 'bjornevatn-il' ),
-						'line_items'         => array( $item_id => array( 'qty' => 1, 'refund_total' => $quote['net'], 'refund_tax' => $quote['taxes'] ) ),
+						'line_items'         => array(
+							$item_id => array(
+								'qty'          => 1,
+								'refund_total' => $quote['net'],
+								'refund_tax'   => $quote['taxes'],
+							),
+						),
 						'refund_payment'     => true,
 						'restock_items'      => false,
 						'bil_refund_request' => $request,
@@ -356,7 +367,10 @@ final class BIL_WP_Ticket_Account {
 			if ( $fresh_order->meta_exists( self::REFUND_PENDING ) ) {
 				return self::refund_review();
 			}
-			return array( 'refund_id' => $confirmed->get_id(), 'amount' => $quote['amount'] );
+			return array(
+				'refund_id' => $confirmed->get_id(),
+				'amount'    => $quote['amount'],
+			);
 		} catch ( Throwable $exception ) {
 			// The pending marker and slot hold intentionally survive unknown outcomes.
 			return self::refund_review();
@@ -503,7 +517,7 @@ final class BIL_WP_Ticket_Account {
 				'order'       => 'DESC',
 			)
 		);
-		$entries = array();
+		$entries  = array();
 		global $wpdb;
 		foreach ( $orders->orders as $order ) {
 			if ( ! self::owned( $order ) ) {

@@ -198,8 +198,8 @@ final class BIL_WP_Season_Checkout {
 				'value' => (string) $snapshot['season_year'],
 			);
 			foreach ( $snapshot['holders'] as $index => $holder ) {
-				/* translators: %d: holder slot. */
 				$display[] = array(
+					/* translators: %d: holder slot. */
 					'key'   => sprintf( __( 'Kortinnehaver %d', 'bjornevatn-il' ), $index + 1 ),
 					'value' => $holder,
 				);

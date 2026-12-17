@@ -245,8 +245,8 @@ final class BIL_WP_Paid_Season_Orders {
 			$allocated   = 0;
 			$unallocated = false;
 			// Only an explicit private allocation on a confirmed gateway refund identifies slots.
-			$metadata    = $refund->get_refunded_payment() ? $refund->get_meta( BIL_WP_Ticket_Sale::REFUND_SLOT_META, true, 'edit' ) : null;
-			$slots       = array();
+			$metadata = $refund->get_refunded_payment() ? $refund->get_meta( BIL_WP_Ticket_Sale::REFUND_SLOT_META, true, 'edit' ) : null;
+			$slots    = array();
 			foreach ( $refund->get_items( array( 'line_item', 'shipping', 'fee' ) ) as $item ) {
 				$item_id = absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) );
 				if ( ! $item_id || ! array_key_exists( $item_id, $original ) ) {

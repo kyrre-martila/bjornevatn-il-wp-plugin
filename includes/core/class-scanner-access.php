@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 final class BIL_WP_Scanner_Access {
-	public const SEED_META       = '_bil_scanner_seed';
+	public const SEED_META      = '_bil_scanner_seed';
 	private const ATTEMPTS      = 'bil_scan_attempts';
 	private const ALPHABET      = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 	private const GLOBAL_LIMIT  = 120;
@@ -91,7 +91,10 @@ final class BIL_WP_Scanner_Access {
 		if ( $kickoff <= 2 * HOUR_IN_SECONDS || $kickoff > PHP_INT_MAX - 3 * HOUR_IN_SECONDS ) {
 			return null;
 		}
-		return array( 'start' => $kickoff - 2 * HOUR_IN_SECONDS, 'end' => $kickoff + 3 * HOUR_IN_SECONDS );
+		return array(
+			'start' => $kickoff - 2 * HOUR_IN_SECONDS,
+			'end'   => $kickoff + 3 * HOUR_IN_SECONDS,
+		);
 	}
 
 	private static function context( int $sale_id, int $now ): ?array {
@@ -121,7 +124,11 @@ final class BIL_WP_Scanner_Access {
 		$bucket = intdiv( $now, 300 );
 		$state  = get_option( self::ATTEMPTS, null );
 		if ( null === $state || ( is_array( $state ) && is_int( $state['bucket'] ?? null ) && $state['bucket'] < $bucket ) ) {
-			$state = array( 'bucket' => $bucket, 'total' => 0, 'addresses' => array() );
+			$state = array(
+				'bucket'    => $bucket,
+				'total'     => 0,
+				'addresses' => array(),
+			);
 		}
 		if ( ! is_array( $state ) || $bucket !== ( $state['bucket'] ?? null ) || ! is_int( $state['total'] ?? null ) ||
 			$state['total'] < 0 || $state['total'] >= self::GLOBAL_LIMIT || ! is_array( $state['addresses'] ?? null ) || count( $state['addresses'] ) > self::GLOBAL_LIMIT ) {

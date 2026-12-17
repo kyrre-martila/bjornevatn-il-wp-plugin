@@ -55,7 +55,7 @@ final class BIL_WP_Admission {
 			'accepted'       => 'tinyint unsigned',
 			'scanned_at'     => 'datetime',
 		);
-		$by_name = array_column( $columns, null, 'Field' );
+		$by_name  = array_column( $columns, null, 'Field' );
 		foreach ( $required as $name => $type ) {
 			if ( ! isset( $by_name[ $name ] ) ) {
 				return false;
@@ -74,7 +74,7 @@ final class BIL_WP_Admission {
 			'accepted_once' => array( 'entitlement_id', 'match_id', 'accepted' ),
 			'match_lookup'  => array( 'match_id', 'accepted' ),
 		);
-		$actual = array();
+		$actual   = array();
 		foreach ( $indexes as $index ) {
 			$key = $index['Key_name'];
 			if ( ! isset( $expected[ $key ] ) ) {
@@ -212,9 +212,16 @@ final class BIL_WP_Admission {
 					return self::unavailable();
 				}
 				if ( null !== $first ) {
-					$outcome = array( 'outcome' => 'duplicate', 'first_scanned_at' => $first );
+					$outcome = array(
+						'outcome'          => 'duplicate',
+						'first_scanned_at' => $first,
+					);
 				} else {
-					$outcome = array( 'outcome' => 'accepted', 'holder_name' => $ticket['holder_name'], 'ticket_type' => $ticket['ticket_type'] );
+					$outcome = array(
+						'outcome'     => 'accepted',
+						'holder_name' => $ticket['holder_name'],
+						'ticket_type' => $ticket['ticket_type'],
+					);
 				}
 			}
 			// The unique database key is the final protection even if another writer bypasses the check.

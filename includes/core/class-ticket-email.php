@@ -181,9 +181,9 @@ final class BIL_WP_Ticket_Email {
 				$order->add_order_note( __( 'BIL: Ordren ble endret før utsending. Kontroller sesongkortene.', 'bjornevatn-il' ) );
 				return 'skip';
 			}
-			$subject = __( 'Dine sesongkort fra Bjørnevatn IL', 'bjornevatn-il' );
-			$url     = wc_get_account_endpoint_url( 'bil-tickets' );
-			$message = '<p>' . esc_html__( 'Takk for at du støtter Bjørnevatn IL! Sesongkortene dine ligger vedlagt som PDF, ett kort per fil.', 'bjornevatn-il' ) . '</p>';
+			$subject  = __( 'Dine sesongkort fra Bjørnevatn IL', 'bjornevatn-il' );
+			$url      = wc_get_account_endpoint_url( 'bil-tickets' );
+			$message  = '<p>' . esc_html__( 'Takk for at du støtter Bjørnevatn IL! Sesongkortene dine ligger vedlagt som PDF, ett kort per fil.', 'bjornevatn-il' ) . '</p>';
 			$message .= '<p><a href="' . esc_url( $url ) . '">' . esc_html__( 'Se billettene dine på Min konto', 'bjornevatn-il' ) . '</a></p>';
 			$message .= '<p>' . esc_html__( 'Ta vare på kortene og ikke del QR-kodene med uvedkommende.', 'bjornevatn-il' ) . '</p>';
 			$message  = WC()->mailer()->wrap_message( $subject, $message );
