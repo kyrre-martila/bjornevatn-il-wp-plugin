@@ -17,6 +17,7 @@ final class BIL_WP_Plugin {
 		require_once __DIR__ . '/core/class-ticket-pdf.php';
 		require_once __DIR__ . '/core/class-ticket-account.php';
 		require_once __DIR__ . '/core/class-ticket-email.php';
+		require_once __DIR__ . '/core/class-order-documents.php';
 		require_once __DIR__ . '/admin/class-admin.php';
 		require_once __DIR__ . '/admin/class-ordering.php';
 		require_once __DIR__ . '/core/class-football.php';
@@ -38,6 +39,7 @@ final class BIL_WP_Plugin {
 			BIL_WP_Paid_Season_Orders::register();
 			BIL_WP_Ticket_Account::register();
 			BIL_WP_Ticket_Email::register();
+			BIL_WP_Order_Documents::register();
 			BIL_WP_Scanner_Page::register();
 		}
 		add_filter( 'etch/dynamic_data/user', array( self::class, 'etch_user_contact' ), 10, 2 );

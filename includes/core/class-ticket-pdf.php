@@ -134,7 +134,7 @@ final class BIL_WP_Ticket_PDF {
 	}
 
 	/** Use only the reviewed runtime, never the quarantined legacy vendor tree. */
-	private static function load_runtime(): bool {
+	public static function load_runtime(): bool {
 		$root = realpath( BIL_WP_DIR . 'runtime/vendor' );
 		if ( false === $root || ! is_readable( $root . '/autoload.php' ) || ! is_readable( $root . '/composer/installed.php' ) ) {
 			return false;
