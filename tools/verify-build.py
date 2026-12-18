@@ -29,6 +29,8 @@ with ZipFile(archive) as package:
     assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-pdf.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-account.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-email.php' in names
+    assert 'bjornevatn-il-wp-plugin/includes/core/class-order-documents.php' in names
+    assert 'bjornevatn-il-wp-plugin/runtime/vendor/setasign/tfpdf/font/helvetica.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-match-sales.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-scanner-access.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-admission.php' in names
@@ -46,6 +48,7 @@ with ZipFile(archive) as package:
         'bjornevatn-il-wp-plugin/assets/vendor/jsqr/README.md',
         'bjornevatn-il-wp-plugin/assets/tickets/seasonticket_bg.png',
         'bjornevatn-il-wp-plugin/assets/tickets/ticket_bg.png',
+        'bjornevatn-il-wp-plugin/assets/legal/angreskjema-q-0319b-2023.pdf',
     }
     for name in names:
         assert name.startswith('bjornevatn-il-wp-plugin/')
