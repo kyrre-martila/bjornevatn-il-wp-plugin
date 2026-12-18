@@ -160,11 +160,11 @@ final class BIL_WP_Order_Documents {
 
 	/** Only public legal text goes into request-private files, never customer data. */
 	private static function terms_attachment( string $terms ): ?string {
-		$pdf = null;
 		try {
 			$pdf = self::pdf( $terms );
 		} catch ( Throwable $error ) {
 			// Still deliver the purchase-time terms as a durable UTF-8 text attachment.
+			$pdf = null;
 		}
 		if ( null === $pdf ) {
 			self::log( 'Terms PDF unavailable; attaching UTF-8 text instead.' );
