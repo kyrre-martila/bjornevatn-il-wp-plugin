@@ -84,8 +84,8 @@ final class BIL_WP_Order_Documents {
 			__( 'Ved billettkjøp: Lovfestet angrerett gjelder ikke for billetter og sesongkort til sportsarrangementer med fastsatt dato eller periode når vilkårene i angrerettloven § 22 er oppfylt. Eventuell avtalt refusjonsrett og lovfestede rettigheter ved avlysning, endring eller mangel gjelder fortsatt. Angreretten kan også være unntatt for varer som er fremstilt etter dine spesifikasjoner.', 'bjornevatn-il' ),
 			__( 'Reklamasjon og klager: Kontakt post@bjornevatn-il.no ved feil, mangler eller forsinkelser. For fysiske varer er reklamasjonsfristen normalt to år, eller fem år for varer ment å vare vesentlig lenger. Du må reklamere innen rimelig tid; to måneder fra oppdagelsen er alltid tilstrekkelig. Tvister kan bringes inn til Forbrukertilsynet for mekling (www.forbrukertilsynet.no).', 'bjornevatn-il' ),
 		);
-		$terms_id = wc_terms_and_conditions_page_id();
-		$links    = array(
+		$terms_id   = wc_terms_and_conditions_page_id();
+		$links      = array(
 			__( 'Salgsbetingelser', 'bjornevatn-il' )    => $terms_id > 0 ? get_permalink( $terms_id ) : false,
 			__( 'Personvernerklæring', 'bjornevatn-il' ) => get_privacy_policy_url(),
 		);
