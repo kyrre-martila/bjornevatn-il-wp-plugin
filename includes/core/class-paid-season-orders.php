@@ -10,6 +10,8 @@ final class BIL_WP_Paid_Season_Orders {
 		// WooCommerce emits these on a repeated payment_complete call for paid orders.
 		add_action( 'woocommerce_payment_complete_order_status_processing', array( self::class, 'payment_complete' ) );
 		add_action( 'woocommerce_payment_complete_order_status_completed', array( self::class, 'payment_complete' ) );
+		// Manual completion (for example COD) does not call payment_complete().
+		add_action( 'woocommerce_order_status_completed', array( self::class, 'payment_complete' ) );
 		add_action( 'woocommerce_order_status_cancelled', array( self::class, 'invalidation_event' ) );
 		add_action( 'woocommerce_order_status_refunded', array( self::class, 'invalidation_event' ) );
 		add_action( 'woocommerce_order_refunded', array( self::class, 'invalidation_event' ) );
@@ -33,7 +35,9 @@ final class BIL_WP_Paid_Season_Orders {
 	}
 
 	private static function eligible( WC_Order $order ): bool {
-		return $order->has_status( array( 'processing', 'completed' ) ) && $order->is_paid() && null !== $order->get_date_paid() && ! $order->get_refunds();
+		// COD may enter processing before the merchant has collected payment.
+		return ( 'cod' !== $order->get_payment_method() || $order->has_status( 'completed' ) ) &&
+			$order->has_status( array( 'processing', 'completed' ) ) && $order->is_paid() && null !== $order->get_date_paid() && ! $order->get_refunds();
 	}
 
 	/**
