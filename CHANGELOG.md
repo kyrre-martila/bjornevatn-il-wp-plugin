@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.5 — 2026-12-19
+
+- Attach season-card PDFs to paid native WooCommerce customer order emails, including mixed orders before physical fulfillment; retain bounded native-email recovery and private temporary attachments.
+- Record successful withdrawal-form delivery to avoid repeating the attachment in later confirmations.
+- Present the email address as the login in new-account emails without changing existing usernames or password reset links.
+
 ## 0.6.4 — 2026-12-19
 
 - Issue season tickets when an order is manually marked completed, including cash-on-delivery orders that do not invoke WooCommerce payment completion.
