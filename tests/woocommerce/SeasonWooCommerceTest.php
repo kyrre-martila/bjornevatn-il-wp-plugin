@@ -77,10 +77,19 @@ final class SeasonWooCommerceTest extends TestCase {
         }
     }
 
-    public function test_cod_manual_completion_issues_and_delivers_once(): void {
+    public function test_cod_manual_completion_attaches_to_native_email_once(): void {
+        $this->assert_native_ticket_delivery(true);
+    }
+
+    public function test_paid_mixed_order_attaches_before_physical_fulfillment(): void {
+        $this->assert_native_ticket_delivery(false);
+    }
+
+    private function assert_native_ticket_delivery(bool $cod): void {
         global $wpdb;
+        $address = $cod ? 'cod-owner@example.test' : 'paid-owner@example.test';
         self::assertTrue(BIL_WP_Installer::install());
-        $owner = wp_create_user('bil_cod_ticket_owner', wp_generate_password(), 'cod-owner@example.test');
+        $owner = wp_create_user($cod ? 'bil_cod_ticket_owner' : 'bil_paid_ticket_owner', wp_generate_password(), $address);
         self::assertIsInt($owner);
         $product = new WC_Product_Simple();
         $product->set_name('Synthetic COD season ticket');
@@ -89,8 +98,8 @@ final class SeasonWooCommerceTest extends TestCase {
         $product->save();
         $order = wc_create_order(['customer_id' => $owner]);
         self::assertInstanceOf(WC_Order::class, $order);
-        $order->set_billing_email('cod-owner@example.test');
-        $order->set_payment_method('cod');
+        $order->set_billing_email($address);
+        $order->set_payment_method($cod ? 'cod' : 'bacs');
         $item = new WC_Order_Item_Product();
         $item->set_product($product);
         $item->set_quantity(1);
@@ -106,6 +115,11 @@ final class SeasonWooCommerceTest extends TestCase {
             'valid_until' => $year . '-12-31',
         ], true);
         $order->add_item($item);
+        $goods = new WC_Product_Simple();
+        $goods->set_name('Synthetic physical goods');
+        $goods->set_regular_price('30');
+        $goods->save();
+        $order->add_product($goods, 1);
         $order->calculate_totals();
         $order->save();
         $id = $order->get_id();
@@ -116,36 +130,43 @@ final class SeasonWooCommerceTest extends TestCase {
         ));
         $deliveries = [];
         $capture = static function ($result, $mail) use (&$deliveries) {
-            if ($mail['subject'] === __('Dine sesongkort fra Bjørnevatn IL', 'bjornevatn-il')) {
+            $pdfs = array_filter((array) $mail['attachments'], static fn ($path) => str_starts_with(basename($path), 'BIL-'));
+            if ($pdfs) {
                 $deliveries[] = [
                     'to' => $mail['to'],
-                    'pdfs' => array_map('file_get_contents', (array) $mail['attachments']),
+                    'pdfs' => array_map('file_get_contents', array_values($pdfs)),
+                    'subject' => $mail['subject'],
                 ];
             }
             return true;
         };
         add_filter('pre_wp_mail', $capture, 10, 2);
         try {
-            // COD checkout enters processing; even a paid date alone is not sufficient.
-            $order->update_status('processing');
-            $order->set_date_paid(time());
-            $order->save();
-            self::assertTrue(is_wp_error(BIL_WP_Paid_Season_Orders::fulfill($id)));
-            self::assertSame([], $tickets());
-            self::assertFalse(as_has_scheduled_action('bil_send_season_tickets', [$id, 1], 'bil-tickets'));
-
-            // The merchant marks the order completed without calling payment_complete().
-            $order->update_status('completed');
+            if ($cod) {
+                // COD checkout enters processing; even a paid date alone is not sufficient.
+                $order->update_status('processing');
+                $order->set_date_paid(time());
+                $order->save();
+                self::assertTrue(is_wp_error(BIL_WP_Paid_Season_Orders::fulfill($id)));
+                self::assertSame([], $tickets());
+                self::assertSame([], $deliveries);
+                $order->update_status('completed');
+            } else {
+                self::assertTrue($order->payment_complete('synthetic-paid'));
+                self::assertSame('processing', wc_get_order($id)->get_status());
+            }
             $ids = $tickets();
             self::assertCount(1, $ids);
-            self::assertTrue(as_has_scheduled_action('bil_send_season_tickets', [$id, 1], 'bil-tickets'));
+            self::assertCount(1, $deliveries);
+            // A previously queued fallback is harmless once the native email succeeds.
 
             // Repeated payment notifications must keep the same entitlement.
             $order->payment_complete();
             self::assertSame($ids, $tickets());
             BIL_WP_Ticket_Email::run($id, 1);
             self::assertCount(1, $deliveries);
-            self::assertContains('cod-owner@example.test', (array) $deliveries[0]['to']);
+            self::assertNotSame(__('Dine sesongkort fra Bjørnevatn IL', 'bjornevatn-il'), $deliveries[0]['subject']);
+            self::assertContains($address, (array) $deliveries[0]['to']);
             self::assertCount(1, $deliveries[0]['pdfs']);
             self::assertStringStartsWith('%PDF-', $deliveries[0]['pdfs'][0]);
             self::assertSame(
@@ -155,6 +176,10 @@ final class SeasonWooCommerceTest extends TestCase {
             BIL_WP_Ticket_Email::run($id, 1);
             self::assertCount(1, $deliveries);
             self::assertSame($ids, $tickets());
+            if (!$cod) {
+                $order->update_status('completed');
+                self::assertCount(1, $deliveries);
+            }
         } finally {
             remove_filter('pre_wp_mail', $capture, 10);
             as_unschedule_all_actions('bil_send_season_tickets', [$id, 1], 'bil-tickets');

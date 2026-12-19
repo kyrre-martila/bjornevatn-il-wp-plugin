@@ -88,6 +88,19 @@ final class OrderDocumentsTest extends TestCase {
                     self::assertSame('angreskjema-q-0319b-2023.pdf', basename($attachments[1]));
                 }
             }
+            // Previewing attachments does not mark them sent; only successful customer transport does.
+            $mixed = wc_get_order($orders['mixed']);
+            $mixed->set_billing_email('mixed@example.test');
+            $mixed->save();
+            $email->object = $mixed;
+            $paths = BIL_WP_Order_Documents::attachments([], $email->id, $mixed);
+            $failed = BIL_WP_Order_Documents::mail_callback(static fn () => false, $email);
+            self::assertFalse($failed('mixed@example.test', 'Test', '', '', $paths));
+            self::assertCount(1, BIL_WP_Order_Documents::attachments([], $email->id, wc_get_order($mixed->get_id())));
+            $sent = BIL_WP_Order_Documents::mail_callback(static fn () => true, $email);
+            self::assertTrue($sent('mixed@example.test', 'Test', '', '', $paths));
+            self::assertSame([], BIL_WP_Order_Documents::attachments([], 'customer_completed_order', wc_get_order($mixed->get_id())));
+
             // Old checkout metadata is not overwritten or rendered as a new PDF.
             $old = wc_get_order($orders['season']);
             $old->update_meta_data('_bil_order_documents', [
@@ -117,6 +130,19 @@ final class OrderDocumentsTest extends TestCase {
             update_option('woocommerce_terms_page_id', $previous);
             wp_delete_post($page, true);
         }
+    }
+
+    public function test_new_account_email_uses_email_login_without_renaming_user(): void {
+        $password = wp_generate_password();
+        $id = wp_create_user('bil_login_fixture', $password, 'login-fixture@example.test');
+        self::assertIsInt($id);
+        $user = get_user_by('id', $id);
+        $email = WC()->mailer()->get_emails()['WC_Email_Customer_New_Account'];
+        $email->user_login = $user->user_login;
+        self::assertTrue(apply_filters('woocommerce_email_enabled_customer_new_account', true, $user, $email));
+        self::assertSame('login-fixture@example.test', $email->user_login);
+        self::assertSame('bil_login_fixture', get_user_by('id', $id)->user_login);
+        self::assertSame($id, wp_authenticate('login-fixture@example.test', $password)->ID);
     }
 
     public function test_unknown_ticket_is_not_assumed_exempt(): void {

@@ -6,6 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class BIL_WP_Order_Documents {
 	private const META   = '_bil_order_documents';
+	private const SENT   = '_bil_withdrawal_form_sent';
 	private const FORM   = 'assets/legal/angreskjema-q-0319b-2023.pdf';
 	private const EMAILS = array( 'customer_on_hold_order', 'customer_processing_order', 'customer_completed_order', 'customer_invoice' );
 
@@ -13,6 +14,8 @@ final class BIL_WP_Order_Documents {
 		add_action( 'woocommerce_checkout_create_order', array( self::class, 'capture' ) );
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( self::class, 'capture_store_api' ) );
 		add_filter( 'woocommerce_email_attachments', array( self::class, 'attachments' ), 10, 3 );
+		add_filter( 'woocommerce_mail_callback', array( self::class, 'mail_callback' ), 50, 2 );
+		add_filter( 'woocommerce_email_enabled_customer_new_account', array( self::class, 'show_email_login' ), 10, 3 );
 		add_action( 'woocommerce_email_customer_details', array( self::class, 'order_information' ), 99, 4 );
 	}
 
@@ -58,7 +61,7 @@ final class BIL_WP_Order_Documents {
 
 	/** Existing synchronous WooCommerce mail flow; preserve other plugins' attachments. */
 	public static function attachments( array $attachments, string $email_id, $order ): array {
-		if ( ! self::customer_order_email( $email_id, $order ) ) {
+		if ( ! self::customer_order_email( $email_id, $order ) || 'yes' === $order->get_meta( self::SENT, true, 'edit' ) ) {
 			return $attachments;
 		}
 		$record = $order->get_meta( self::META, true, 'edit' );
@@ -71,6 +74,31 @@ final class BIL_WP_Order_Documents {
 			}
 		}
 		return array_unique( $attachments );
+	}
+
+	/** Track only successful native deliveries, never simply rendering/previewing an email. */
+	public static function mail_callback( $callback, $email ) {
+		if ( ! $email instanceof WC_Email || ! self::customer_order_email( $email->id, $email->object ) ) {
+			return $callback;
+		}
+		$order = $email->object;
+		return static function ( $to, $subject, $message, $headers, $attachments ) use ( $callback, $order ) {
+			$path = BIL_WP_DIR . self::FORM;
+			$sent = $callback( $to, $subject, $message, $headers, $attachments );
+			if ( $sent && $to === $order->get_billing_email() && in_array( $path, (array) $attachments, true ) ) {
+				$order->update_meta_data( self::SENT, 'yes' );
+				$order->save_meta_data();
+			}
+			return $sent;
+		};
+	}
+
+	/** Present the supported email login without changing the internal WordPress account ID or reset URL. */
+	public static function show_email_login( $enabled, $user, $email ) {
+		if ( $email instanceof WC_Email_Customer_New_Account && $user instanceof WP_User && is_email( $user->user_email ) ) {
+			$email->user_login = $user->user_email;
+		}
+		return $enabled;
 	}
 
 	/** A shared, readable near-footer notice for all customer order confirmations. */
@@ -98,7 +126,7 @@ final class BIL_WP_Order_Documents {
 			}
 			return;
 		}
-		echo '<div style="font-size:13px;line-height:1.55;color:#646870;margin-top:24px;">';
+		echo '<div style="font-size:12px;line-height:1.55;color:#646870;margin-top:24px;">';
 		foreach ( $paragraphs as $paragraph ) {
 			echo '<p style="margin:0 0 10px;">' . esc_html( $paragraph ) . '</p>';
 		}

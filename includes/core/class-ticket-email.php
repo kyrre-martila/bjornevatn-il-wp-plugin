@@ -1,5 +1,5 @@
 <?php
-/** Deferred season-ticket delivery. Hooks remain unregistered until acceptance testing. */
+/** Season-ticket attachments in native paid-order emails, with deferred retry. */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -12,14 +12,19 @@ final class BIL_WP_Ticket_Email {
 
 	public static function register(): void {
 		add_action( self::HOOK, array( self::class, 'run' ), 10, 2 );
+		add_filter( 'woocommerce_mail_callback', array( self::class, 'mail_callback' ), 100, 2 );
+		add_action( 'woocommerce_email_before_order_table', array( self::class, 'information' ), 10, 4 );
 	}
 
 	/** Queue only after the complete paid order has been activated. */
 	public static function queue( int $order_id ): void {
-		if ( $order_id <= 0 || ! has_action( self::HOOK, array( self::class, 'run' ) ) ) {
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order || ! has_action( self::HOOK, array( self::class, 'run' ) ) || ! self::may_attempt( $order->get_meta( self::META, true, 'edit' ), self::MAX_ATTEMPTS ) ) {
 			return;
 		}
-		if ( ! self::schedule( $order_id, 1 ) ) {
+		$record  = $order->get_meta( self::META, true, 'edit' );
+		$attempt = is_array( $record ) ? $record['attempt'] + 1 : 1;
+		if ( ! self::schedule( $order_id, $attempt ) ) {
 			self::note( $order_id, __( 'BIL: Kunne ikke legge e-post med sesongkort i kø. Kontroller planlagte handlinger.', 'bjornevatn-il' ) );
 		}
 	}
@@ -33,7 +38,7 @@ final class BIL_WP_Ticket_Email {
 			if ( as_has_scheduled_action( self::HOOK, $args, self::GROUP ) ) {
 				return true;
 			}
-			$delay = 1 === $attempt ? 0 : 300 * ( $attempt - 1 );
+			$delay = 300 * $attempt;
 			return as_schedule_single_action( time() + $delay, self::HOOK, $args, self::GROUP, true ) > 0 ||
 				as_has_scheduled_action( self::HOOK, $args, self::GROUP );
 		} catch ( Throwable $error ) {
@@ -72,25 +77,86 @@ final class BIL_WP_Ticket_Email {
 		return $record === $order->get_meta( self::META, true, 'edit' );
 	}
 
-	private static function failed( WC_Order $order, int $attempt ): string {
+	private static function failed( WC_Order $order, int $attempt ): void {
 		if ( ! self::save_state( $order, 'failed', $attempt ) ) {
 			$order->add_order_note( __( 'BIL: Kunne ikke lagre status for e-postforsøket. Kontroller ordren før ny utsending.', 'bjornevatn-il' ) );
-			return 'skip';
 		}
-		return 'retry';
 	}
 
+	/** The normal WooCommerce email is sent first; only retry its native notification if unsent. */
 	public static function run( int $order_id, int $attempt ): void {
-		if ( $order_id <= 0 || $attempt < 1 || $attempt > self::MAX_ATTEMPTS || ! BIL_WP_Installer::ready() || ! function_exists( 'wc_get_order' ) || ! function_exists( 'wc_mail' ) ) {
+		if ( $order_id <= 0 || $attempt < 1 || $attempt > self::MAX_ATTEMPTS || ! BIL_WP_Installer::ready() || ! function_exists( 'wc_get_order' ) ) {
 			return;
 		}
-		$result = BIL_WP_Paid_Season_Orders::with_order_lock(
-			$order_id,
-			static fn () => self::deliver_locked( $order_id, $attempt )
-		);
-		if ( 'retry' === $result || is_wp_error( $result ) ) {
-			if ( $attempt >= self::MAX_ATTEMPTS || ! self::schedule( $order_id, $attempt + 1 ) ) {
-				self::note( $order_id, __( 'BIL: E-post med sesongkort kunne ikke leveres etter automatiske forsøk. Kontroller ordren.', 'bjornevatn-il' ) );
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order || ! self::may_attempt( $order->get_meta( self::META, true, 'edit' ), $attempt ) || null === self::tickets( $order ) ) {
+			return;
+		}
+		$type  = $order->has_status( 'completed' ) ? 'WC_Email_Customer_Completed_Order' : 'WC_Email_Customer_Processing_Order';
+		$email = WC()->mailer()->get_emails()[ $type ] ?? null;
+		if ( ! $email instanceof WC_Email || ! $email->is_enabled() ) {
+			self::note( $order_id, __( 'BIL: Ordrebekreftelse er deaktivert. Sesongkort kan lastes ned på Min konto.', 'bjornevatn-il' ) );
+			return;
+		}
+		$email->trigger( $order_id );
+		$order = wc_get_order( $order_id );
+		if ( $order instanceof WC_Order && self::may_attempt( $order->get_meta( self::META, true, 'edit' ), self::MAX_ATTEMPTS ) ) {
+			$record = $order->get_meta( self::META, true, 'edit' );
+			$next   = max( $attempt + 1, is_array( $record ) ? $record['attempt'] + 1 : 1 );
+			if ( $next > self::MAX_ATTEMPTS || ! self::schedule( $order_id, $next ) ) {
+				self::note( $order_id, __( 'BIL: Ordrebekreftelse med sesongkort kunne ikke leveres. Kontroller ordren.', 'bjornevatn-il' ) );
+			}
+		}
+	}
+
+	/** Wrap only native paid customer order mail, keeping the original transport and message. */
+	public static function mail_callback( $callback, $email ) {
+		if ( ! $email instanceof WC_Email || ! in_array( $email->id, array( 'customer_processing_order', 'customer_completed_order' ), true ) ||
+			! $email->object instanceof WC_Order || ! BIL_WP_Installer::ready() ) {
+			return $callback;
+		}
+		$order = $email->object;
+		if ( ! BIL_WP_Paid_Season_Orders::eligible( $order ) ) {
+			return $callback;
+		}
+		$record = $order->get_meta( self::META, true, 'edit' );
+		if ( ! self::may_attempt( $record, self::MAX_ATTEMPTS ) ) {
+			return $callback;
+		}
+		return static function ( $to, $subject, $message, $headers, $attachments ) use ( $callback, $order ) {
+			// Native email recipient filters may redirect/add recipients. Never disclose tickets to them.
+			if ( $to !== $order->get_billing_email() ) {
+				return $callback( $to, $subject, $message, $headers, $attachments );
+			}
+			$ids = BIL_WP_Paid_Season_Orders::fulfill( $order->get_id() );
+			if ( ! is_array( $ids ) || ! $ids ) {
+				return $callback( $to, $subject, $message, $headers, $attachments );
+			}
+			$result = BIL_WP_Paid_Season_Orders::with_order_lock(
+				$order->get_id(),
+				static fn () => self::deliver_locked( $order->get_id(), $callback, $to, $subject, $message, $headers, $attachments )
+			);
+			// Null means no ticket transport was attempted; retain the ordinary order mail.
+			return is_bool( $result ) ? $result : $callback( $to, $subject, $message, $headers, $attachments );
+		};
+	}
+
+	public static function information( $order, bool $sent_to_admin, bool $plain_text, $email ): void {
+		if ( $sent_to_admin || ! $order instanceof WC_Order || ! $email instanceof WC_Email ||
+			! in_array( $email->id, array( 'customer_processing_order', 'customer_completed_order' ), true ) ) {
+			return;
+		}
+		foreach ( $order->get_items( 'line_item' ) as $item ) {
+			$snapshot = $item->get_meta( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, true, 'edit' );
+			if ( is_array( $snapshot ) && 'season' === ( $snapshot['ticket_type'] ?? null ) ) {
+				$text = __( 'Sesongkort leveres som PDF etter bekreftet betaling. Du finner også kortene på Min konto.', 'bjornevatn-il' );
+				$url  = wc_get_account_endpoint_url( 'bil-tickets' );
+				if ( $plain_text ) {
+					echo "\n" . esc_html( $text ) . ' ' . esc_url( $url ) . "\n";
+				} else {
+					echo '<p>' . esc_html( $text ) . ' <a href="' . esc_url( $url ) . '">' . esc_html__( 'Mine billetter', 'bjornevatn-il' ) . '</a></p>';
+				}
+				return;
 			}
 		}
 	}
@@ -129,16 +195,21 @@ final class BIL_WP_Ticket_Email {
 		return $rows;
 	}
 
-	private static function deliver_locked( int $order_id, int $attempt ): string {
+	private static function deliver_locked( int $order_id, callable $callback, $to, $subject, $message, $headers, $original_attachments ): ?bool {
 		$order = wc_get_order( $order_id );
-		if ( ! $order instanceof WC_Order || ! self::may_attempt( $order->get_meta( self::META, true, 'edit' ), $attempt ) ) {
-			return 'skip';
+		if ( ! $order instanceof WC_Order || $to !== $order->get_billing_email() || ! BIL_WP_Paid_Season_Orders::eligible( $order ) ) {
+			return null;
+		}
+		$record  = $order->get_meta( self::META, true, 'edit' );
+		$attempt = is_array( $record ) ? (int) ( $record['attempt'] ?? 0 ) + 1 : 1;
+		if ( ! self::may_attempt( $record, $attempt ) ) {
+			return null;
 		}
 		$rows = self::tickets( $order );
 		if ( null === $rows ) {
 			self::save_state( $order, 'blocked', $attempt );
 			$order->add_order_note( __( 'BIL: E-post med sesongkort sperret fordi ordren, kortene eller mottakeren ikke kunne valideres.', 'bjornevatn-il' ) );
-			return 'skip';
+			return null;
 		}
 		$directory   = null;
 		$attachments = array();
@@ -147,12 +218,14 @@ final class BIL_WP_Ticket_Email {
 			$base = realpath( sys_get_temp_dir() );
 			if ( false === $base || str_starts_with( $base . DIRECTORY_SEPARATOR, rtrim( ABSPATH, DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR ) ||
 				str_starts_with( $base . DIRECTORY_SEPARATOR, rtrim( WP_CONTENT_DIR, DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR ) ) {
-				return self::failed( $order, $attempt );
+				self::failed( $order, $attempt );
+				return null;
 			}
 			$candidate = $base . DIRECTORY_SEPARATOR . 'bil-mail-' . bin2hex( random_bytes( 16 ) );
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Private local directory outside the WordPress tree.
 			if ( ! mkdir( $candidate, 0700 ) ) {
-				return self::failed( $order, $attempt );
+				self::failed( $order, $attempt );
+				return null;
 			}
 			$directory = $candidate;
 			foreach ( $rows as $ticket ) {
@@ -160,17 +233,20 @@ final class BIL_WP_Ticket_Email {
 				$number = BIL_WP_Issuance::season_number( (int) $ticket['season_year'], $id );
 				$pdf    = BIL_WP_Ticket_PDF::render_season_for_entitlement( $id );
 				if ( null === $number || is_wp_error( $pdf ) ) {
-					return self::failed( $order, $attempt );
+					self::failed( $order, $attempt );
+					return null;
 				}
 				$path          = $directory . DIRECTORY_SEPARATOR . $number . '.pdf';
 				$attachments[] = $path;
 				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Private per-send attachment, never WP uploads.
 				if ( file_put_contents( $path, $pdf, LOCK_EX ) !== strlen( $pdf ) ) {
-					return self::failed( $order, $attempt );
+					self::failed( $order, $attempt );
+					return null;
 				}
 				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Restrict our private temporary attachment.
 				if ( ! chmod( $path, 0600 ) ) {
-					return self::failed( $order, $attempt );
+					self::failed( $order, $attempt );
+					return null;
 				}
 			}
 			$recipient = $order->get_billing_email();
@@ -179,37 +255,35 @@ final class BIL_WP_Ticket_Email {
 			if ( ! $fresh instanceof WC_Order || $recipient !== $fresh->get_billing_email() || $customer !== (int) $fresh->get_customer_id() || $rows !== self::tickets( $fresh ) ) {
 				self::save_state( $order, 'blocked', $attempt );
 				$order->add_order_note( __( 'BIL: Ordren ble endret før utsending. Kontroller sesongkortene.', 'bjornevatn-il' ) );
-				return 'skip';
+				return null;
 			}
-			$subject  = __( 'Dine sesongkort fra Bjørnevatn IL', 'bjornevatn-il' );
-			$url      = wc_get_account_endpoint_url( 'bil-tickets' );
-			$message  = '<p>' . esc_html__( 'Takk for at du støtter Bjørnevatn IL! Sesongkortene dine ligger vedlagt som PDF, ett kort per fil.', 'bjornevatn-il' ) . '</p>';
-			$message .= '<p><a href="' . esc_url( $url ) . '">' . esc_html__( 'Se billettene dine på Min konto', 'bjornevatn-il' ) . '</a></p>';
-			$message .= '<p>' . esc_html__( 'Ta vare på kortene og ikke del QR-kodene med uvedkommende.', 'bjornevatn-il' ) . '</p>';
-			$message  = WC()->mailer()->wrap_message( $subject, $message );
 			// Commit the barrier before attempting external transport. A crash after
 			// this point has an unknown outcome and must not send a duplicate.
 			if ( ! self::save_state( $fresh, 'sending', $attempt ) ) {
 				$fresh->add_order_note( __( 'BIL: Kunne ikke lagre utsendingsstatus. Ingen e-post sendt.', 'bjornevatn-il' ) );
-				return 'skip';
+				return null;
 			}
 			$sending = true;
-			$sent    = wc_mail( $recipient, $subject, $message, "Content-Type: text/html\r\n", $attachments );
+			$sent    = (bool) $callback( $to, $subject, $message, $headers, array_merge( (array) $original_attachments, $attachments ) );
 			if ( ! self::save_state( $fresh, $sent ? 'sent' : 'failed', $attempt ) ) {
 				$fresh->add_order_note( __( 'BIL: Ukjent status for billettutsending. Kontroller e-post før manuell ny utsending.', 'bjornevatn-il' ) );
-				return 'skip';
+				return $sent;
 			}
 			if ( $sent ) {
 				$fresh->add_order_note( __( 'BIL: E-post med sesongkort er levert til e-postsystemet.', 'bjornevatn-il' ) );
-				return 'sent';
+				return true;
 			}
-			return 'retry';
+			if ( self::MAX_ATTEMPTS === $attempt ) {
+				$fresh->add_order_note( __( 'BIL: Ordrebekreftelse med sesongkort kunne ikke leveres. Kontroller ordren.', 'bjornevatn-il' ) );
+			}
+			return false;
 		} catch ( Throwable $error ) {
 			if ( $sending ) {
 				$order->add_order_note( __( 'BIL: Ukjent status for billettutsending. Kontroller e-post før manuell ny utsending.', 'bjornevatn-il' ) );
-				return 'skip';
+				return false;
 			}
-			return self::failed( $order, $attempt );
+			self::failed( $order, $attempt );
+			return null;
 		} finally {
 			foreach ( $attachments as $path ) {
 				if ( is_file( $path ) ) {

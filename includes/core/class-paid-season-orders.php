@@ -34,7 +34,7 @@ final class BIL_WP_Paid_Season_Orders {
 		return new WP_Error( 'bil_paid_order_invalid', __( 'Ordren kan ikke brukes til utstedelse av sesongkort.', 'bjornevatn-il' ) );
 	}
 
-	private static function eligible( WC_Order $order ): bool {
+	public static function eligible( WC_Order $order ): bool {
 		// COD may enter processing before the merchant has collected payment.
 		return ( 'cod' !== $order->get_payment_method() || $order->has_status( 'completed' ) ) &&
 			$order->has_status( array( 'processing', 'completed' ) ) && $order->is_paid() && null !== $order->get_date_paid() && ! $order->get_refunds();
