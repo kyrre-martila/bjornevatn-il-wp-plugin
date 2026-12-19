@@ -76,4 +76,88 @@ final class SeasonWooCommerceTest extends TestCase {
             wp_set_current_user(0);
         }
     }
+
+    public function test_cod_manual_completion_issues_and_delivers_once(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $owner = wp_create_user('bil_cod_ticket_owner', wp_generate_password(), 'cod-owner@example.test');
+        self::assertIsInt($owner);
+        $product = new WC_Product_Simple();
+        $product->set_name('Synthetic COD season ticket');
+        $product->set_regular_price('100');
+        $product->set_virtual(true);
+        $product->save();
+        $order = wc_create_order(['customer_id' => $owner]);
+        self::assertInstanceOf(WC_Order::class, $order);
+        $order->set_billing_email('cod-owner@example.test');
+        $order->set_payment_method('cod');
+        $item = new WC_Order_Item_Product();
+        $item->set_product($product);
+        $item->set_quantity(1);
+        $item->set_subtotal('100');
+        $item->set_total('100');
+        $year = (int) current_datetime()->format('Y') + 1;
+        $item->add_meta_data(BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, [
+            'ticket_type' => 'season',
+            'quantity' => 1,
+            'holders' => ['Test Person'],
+            'match_id' => null,
+            'season_year' => $year,
+            'valid_until' => $year . '-12-31',
+        ], true);
+        $order->add_item($item);
+        $order->calculate_totals();
+        $order->save();
+        $id = $order->get_id();
+        $tickets = static fn () => $wpdb->get_col($wpdb->prepare(
+            'SELECT id FROM %i WHERE order_id = %d ORDER BY id',
+            BIL_WP_Entitlements::table(),
+            $id
+        ));
+        $deliveries = [];
+        $capture = static function ($result, $mail) use (&$deliveries) {
+            if ($mail['subject'] === __('Dine sesongkort fra Bjørnevatn IL', 'bjornevatn-il')) {
+                $deliveries[] = [
+                    'to' => $mail['to'],
+                    'pdfs' => array_map('file_get_contents', (array) $mail['attachments']),
+                ];
+            }
+            return true;
+        };
+        add_filter('pre_wp_mail', $capture, 10, 2);
+        try {
+            // COD checkout enters processing; even a paid date alone is not sufficient.
+            $order->update_status('processing');
+            $order->set_date_paid(time());
+            $order->save();
+            self::assertTrue(is_wp_error(BIL_WP_Paid_Season_Orders::fulfill($id)));
+            self::assertSame([], $tickets());
+            self::assertFalse(as_has_scheduled_action('bil_send_season_tickets', [$id, 1], 'bil-tickets'));
+
+            // The merchant marks the order completed without calling payment_complete().
+            $order->update_status('completed');
+            $ids = $tickets();
+            self::assertCount(1, $ids);
+            self::assertTrue(as_has_scheduled_action('bil_send_season_tickets', [$id, 1], 'bil-tickets'));
+
+            // Repeated payment notifications must keep the same entitlement.
+            $order->payment_complete();
+            self::assertSame($ids, $tickets());
+            BIL_WP_Ticket_Email::run($id, 1);
+            self::assertCount(1, $deliveries);
+            self::assertContains('cod-owner@example.test', (array) $deliveries[0]['to']);
+            self::assertCount(1, $deliveries[0]['pdfs']);
+            self::assertStringStartsWith('%PDF-', $deliveries[0]['pdfs'][0]);
+            self::assertSame(
+                ['state' => 'sent', 'attempt' => 1],
+                wc_get_order($id)->get_meta('_bil_season_ticket_email_state', true, 'edit')
+            );
+            BIL_WP_Ticket_Email::run($id, 1);
+            self::assertCount(1, $deliveries);
+            self::assertSame($ids, $tickets());
+        } finally {
+            remove_filter('pre_wp_mail', $capture, 10);
+            as_unschedule_all_actions('bil_send_season_tickets', [$id, 1], 'bil-tickets');
+        }
+    }
 }

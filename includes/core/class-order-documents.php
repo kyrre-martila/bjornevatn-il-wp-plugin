@@ -1,5 +1,5 @@
 <?php
-/** Durable checkout terms and official withdrawal form on customer confirmation emails. */
+/** Customer order information and official withdrawal form. */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -13,34 +13,7 @@ final class BIL_WP_Order_Documents {
 		add_action( 'woocommerce_checkout_create_order', array( self::class, 'capture' ) );
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( self::class, 'capture_store_api' ) );
 		add_filter( 'woocommerce_email_attachments', array( self::class, 'attachments' ), 10, 3 );
-		add_action( 'woocommerce_email_after_order_table', array( self::class, 'withdrawal_notice' ), 10, 4 );
-	}
-
-	/** Read the actual static Etch text blocks, or regular WordPress content blocks. */
-	private static function block_text( array $block ): string {
-		if ( 'etch/text' === $block['blockName'] ) {
-			return wp_strip_all_tags( (string) ( $block['attrs']['content'] ?? '' ) );
-		}
-		if ( ! empty( $block['innerBlocks'] ) ) {
-			$parts = array();
-			foreach ( $block['innerBlocks'] as $child ) {
-				$parts[] = self::block_text( $child );
-			}
-			return implode( "\n\n", array_filter( $parts ) );
-		}
-		return wp_strip_all_tags( (string) $block['innerHTML'] );
-	}
-
-	private static function terms(): string {
-		$page = get_post( wc_terms_and_conditions_page_id() );
-		if ( ! $page instanceof WP_Post || 'publish' !== $page->post_status || '' !== $page->post_password ) {
-			return '';
-		}
-		$parts = array();
-		foreach ( parse_blocks( $page->post_content ) as $block ) {
-			$parts[] = self::block_text( $block );
-		}
-		return trim( html_entity_decode( implode( "\n\n", array_filter( $parts ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+		add_action( 'woocommerce_email_customer_details', array( self::class, 'order_information' ), 99, 4 );
 	}
 
 	/** Only the existing server-created, dated season entitlement proves an exception.
@@ -62,21 +35,14 @@ final class BIL_WP_Order_Documents {
 		return false;
 	}
 
-	/** Capture before payment; never replace terms on a later payment or resend. */
+	/** Preserve only the purchase-time form decision; no duplicate terms text. */
 	public static function capture( WC_Order $order ): void {
 		if ( $order->meta_exists( self::META ) ) {
 			return;
 		}
-		$terms = self::terms();
-		if ( '' === $terms ) {
-			self::log( 'Terms page missing or empty at checkout.' );
-		}
 		$order->add_meta_data(
 			self::META,
-			array(
-				'terms' => $terms,
-				'form'  => self::needs_form( $order ) ? self::FORM : '',
-			),
+			array( 'form' => self::needs_form( $order ) ? self::FORM : '' ),
 			true
 		);
 	}
@@ -86,118 +52,61 @@ final class BIL_WP_Order_Documents {
 		$order->save_meta_data();
 	}
 
-	private static function log( string $message ): void {
-		wc_get_logger()->error( $message, array( 'source' => 'bil-order-documents' ) );
-	}
-
-	private static function record( string $email_id, $order ): ?array {
-		if ( ! in_array( $email_id, self::EMAILS, true ) || ! $order instanceof WC_Order ) {
-			return null;
-		}
-		$record = $order->get_meta( self::META, true, 'edit' );
-		return is_array( $record ) && is_string( $record['terms'] ?? null ) && is_string( $record['form'] ?? null ) ? $record : null;
+	private static function customer_order_email( string $email_id, $order ): bool {
+		return in_array( $email_id, self::EMAILS, true ) && $order instanceof WC_Order;
 	}
 
 	/** Existing synchronous WooCommerce mail flow; preserve other plugins' attachments. */
 	public static function attachments( array $attachments, string $email_id, $order ): array {
-		$record = self::record( $email_id, $order );
-		if ( null === $record ) {
+		if ( ! self::customer_order_email( $email_id, $order ) ) {
 			return $attachments;
 		}
-		if ( self::FORM === $record['form'] || self::needs_form( $order ) ) {
+		$record = $order->get_meta( self::META, true, 'edit' );
+		if ( ( is_array( $record ) && self::FORM === ( $record['form'] ?? null ) ) || self::needs_form( $order ) ) {
 			$path = BIL_WP_DIR . self::FORM;
 			if ( is_readable( $path ) ) {
 				$attachments[] = $path;
 			} else {
-				self::log( 'Withdrawal form missing from plugin package.' );
-			}
-		}
-		if ( '' !== $record['terms'] ) {
-			$path = self::terms_attachment( $record['terms'] );
-			if ( null !== $path ) {
-				$attachments[] = $path;
+				wc_get_logger()->error( 'Withdrawal form missing from plugin package.', array( 'source' => 'bil-order-documents' ) );
 			}
 		}
 		return array_unique( $attachments );
 	}
 
-	public static function withdrawal_notice( $order, bool $sent_to_admin, bool $plain_text, $email ): void {
-		if ( $sent_to_admin || ! $email instanceof WC_Email ) {
+	/** A shared, readable near-footer notice for all customer order confirmations. */
+	public static function order_information( $order, bool $sent_to_admin, bool $plain_text, $email ): void {
+		if ( $sent_to_admin || ! $email instanceof WC_Email || ! self::customer_order_email( $email->id, $order ) ) {
 			return;
 		}
-		$record = self::record( $email->id, $order );
-		if ( null === $record || ( self::FORM !== $record['form'] && ! self::needs_form( $order ) ) ) {
-			return;
-		}
-		$message = __( 'Angreskjemaet gjelder bare varene og tjenestene som omfattes av lovfestet angrerett. Du kan også sende en tydelig melding direkte til post@bjornevatn-il.no.', 'bjornevatn-il' );
-		if ( $plain_text ) {
-			echo "\n" . esc_html( $message ) . "\n";
-		} else {
-			echo '<p>' . esc_html( $message ) . '</p>';
-		}
-	}
-
-	/** Use the already-reviewed PDF runtime; preserve exact text via UTF-8 fallback. */
-	private static function pdf( string $terms ): ?string {
-		$encoded = mb_convert_encoding( $terms, 'Windows-1252', 'UTF-8' );
-		if ( $terms !== mb_convert_encoding( $encoded, 'UTF-8', 'Windows-1252' ) || ! BIL_WP_Ticket_PDF::load_runtime() ) {
-			return null;
-		}
-		$document = new class() extends tFPDF {
-			public function use_bundled_fonts(): void {
-				$this->fontpath = BIL_WP_DIR . 'runtime/vendor/setasign/tfpdf/font/';
-			}
-		};
-		$document->use_bundled_fonts();
-		$document->SetMargins( 18, 18, 18 );
-		$document->SetAutoPageBreak( true, 18 );
-		$document->AddPage();
-		$document->SetFont( 'Helvetica', '', 11 );
-		$document->MultiCell( 0, 5.5, $encoded );
-		$pdf = $document->Output( 'S' );
-		return is_string( $pdf ) && str_starts_with( $pdf, '%PDF-' ) ? $pdf : null;
-	}
-
-	/** Only public legal text goes into request-private files, never customer data. */
-	private static function terms_attachment( string $terms ): ?string {
-		try {
-			$pdf = self::pdf( $terms );
-		} catch ( Throwable $error ) {
-			// Still deliver the purchase-time terms as a durable UTF-8 text attachment.
-			$pdf = null;
-		}
-		if ( null === $pdf ) {
-			self::log( 'Terms PDF unavailable; attaching UTF-8 text instead.' );
-		}
-		$base = realpath( sys_get_temp_dir() );
-		if ( false === $base || str_starts_with( $base . DIRECTORY_SEPARATOR, rtrim( ABSPATH, DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR ) ||
-			str_starts_with( $base . DIRECTORY_SEPARATOR, rtrim( WP_CONTENT_DIR, DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR ) ) {
-			self::log( 'Safe temporary directory unavailable.' );
-			return null;
-		}
-		$directory = $base . DIRECTORY_SEPARATOR . 'bil-terms-' . bin2hex( random_bytes( 16 ) );
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Private temporary directory outside the WordPress tree.
-		if ( ! mkdir( $directory, 0700 ) ) {
-			self::log( 'Could not create temporary terms directory.' );
-			return null;
-		}
-		$path = $directory . DIRECTORY_SEPARATOR . ( null === $pdf ? 'salgsbetingelser.txt' : 'salgsbetingelser.pdf' );
-		register_shutdown_function(
-			static function () use ( $path, $directory ) {
-				if ( is_file( $path ) ) {
-					// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove only our request-private attachment.
-					unlink( $path );
-				}
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Remove only our request-private directory.
-				rmdir( $directory );
-			}
+		$paragraphs = array(
+			__( 'Levering: Fysiske varer hentes på avtalt utleveringssted. Du får beskjed når de er klare. Med mindre annet er avtalt, leveres varer uten unødig opphold og senest innen 30 dager. Billetter og sesongkort leveres digitalt etter betaling.', 'bjornevatn-il' ),
+			__( 'Angrerett: For kjøp som omfattes av angrerettloven, har du 14 dagers angrerett fra mottak av varer eller fra avtaleinngåelse for tjenester. Angreskjema følger med ved slike kjøp. Bruk skjemaet eller send en tydelig melding til post@bjornevatn-il.no før fristen utløper. Returner varer til Bjørnevatn Idrettslag, Egne Hjems vei 44, 9910 Bjørnevatn, innen 14 dager etter meldingen. Du dekker direkte returkostnader. Vi tilbakebetaler kjøpesummen og eventuell standard leveringskostnad innen 14 dager etter meldingen, normalt med samme betalingsmåte og uten gebyr. Ved varer kan vi vente til varen er mottatt eller retur er dokumentert. Du kan bli ansvarlig for verdireduksjon ved håndtering utover det som er nødvendig for å undersøke varen.', 'bjornevatn-il' ),
+			__( 'Ved billettkjøp: Lovfestet angrerett gjelder ikke for billetter og sesongkort til sportsarrangementer med fastsatt dato eller periode når vilkårene i angrerettloven § 22 er oppfylt. Eventuell avtalt refusjonsrett og lovfestede rettigheter ved avlysning, endring eller mangel gjelder fortsatt. Angreretten kan også være unntatt for varer som er fremstilt etter dine spesifikasjoner.', 'bjornevatn-il' ),
+			__( 'Reklamasjon og klager: Kontakt post@bjornevatn-il.no ved feil, mangler eller forsinkelser. For fysiske varer er reklamasjonsfristen normalt to år, eller fem år for varer ment å vare vesentlig lenger. Du må reklamere innen rimelig tid; to måneder fra oppdagelsen er alltid tilstrekkelig. Tvister kan bringes inn til Forbrukertilsynet for mekling (www.forbrukertilsynet.no).', 'bjornevatn-il' ),
 		);
-		$contents = $pdf ?? $terms;
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Private per-send file, not WP uploads.
-		if ( file_put_contents( $path, $contents, LOCK_EX ) !== strlen( $contents ) ) {
-			self::log( 'Could not write terms attachment.' );
-			return null;
+		$terms_id   = wc_terms_and_conditions_page_id();
+		$links      = array(
+			__( 'Salgsbetingelser', 'bjornevatn-il' )    => $terms_id > 0 ? get_permalink( $terms_id ) : false,
+			__( 'Personvernerklæring', 'bjornevatn-il' ) => get_privacy_policy_url(),
+		);
+		if ( $plain_text ) {
+			echo "\n" . esc_html( implode( "\n\n", $paragraphs ) ) . "\n";
+			foreach ( $links as $label => $url ) {
+				if ( $url ) {
+					echo esc_html( $label ) . ': ' . esc_url( $url ) . "\n";
+				}
+			}
+			return;
 		}
-		return $path;
+		echo '<div style="font-size:13px;line-height:1.55;color:#646870;margin-top:24px;">';
+		foreach ( $paragraphs as $paragraph ) {
+			echo '<p style="margin:0 0 10px;">' . esc_html( $paragraph ) . '</p>';
+		}
+		foreach ( $links as $label => $url ) {
+			if ( $url ) {
+				echo '<p style="margin:0 0 6px;"><a href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a></p>';
+			}
+		}
+		echo '</div>';
 	}
 }

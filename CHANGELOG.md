@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.4 — 2026-12-19
+
+- Issue season tickets when an order is manually marked completed, including cash-on-delivery orders that do not invoke WooCommerce payment completion.
+- Do not issue season tickets for COD orders still processing, even if WooCommerce records a paid date.
+- Exercise the completed-order hook, deferred PDF email delivery and duplicate protection in the WooCommerce integration suite.
+- Use shared, readable order information in native customer email bodies; stop generating and storing copies of full terms. Preserve existing records and the conditional official withdrawal-form attachment.
+
 ## 0.6.3 — 2026-12-18
 
 - Capture the configured published sales terms in WooCommerce order metadata before payment, using the classic and Store API checkout hooks.

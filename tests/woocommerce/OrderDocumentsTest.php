@@ -2,7 +2,7 @@
 use PHPUnit\Framework\TestCase;
 
 final class OrderDocumentsTest extends TestCase {
-    public function test_customer_attachments_keep_purchase_time_terms(): void {
+    public function test_customer_order_information_and_attachments(): void {
         $previous = get_option('woocommerce_terms_page_id');
         $page = wp_insert_post([
             'post_type' => 'page',
@@ -16,6 +16,7 @@ final class OrderDocumentsTest extends TestCase {
         try {
             self::assertNotFalse(has_action('woocommerce_checkout_create_order', [BIL_WP_Order_Documents::class, 'capture']));
             self::assertNotFalse(has_action('woocommerce_store_api_checkout_order_processed', [BIL_WP_Order_Documents::class, 'capture_store_api']));
+            self::assertNotFalse(has_action('woocommerce_email_customer_details', [BIL_WP_Order_Documents::class, 'order_information']));
             foreach (['goods', 'season', 'mixed', 'invalid'] as $kind) {
                 $order = new WC_Order();
                 if (in_array($kind, ['goods', 'mixed'], true)) {
@@ -47,28 +48,68 @@ final class OrderDocumentsTest extends TestCase {
             }
 
             wp_update_post(['ID' => $page, 'post_content' => '<!-- wp:paragraph --><p>Changed terms</p><!-- /wp:paragraph -->']);
+            $email = WC()->mailer()->get_emails()['WC_Email_Customer_Processing_Order'];
+            $html = null;
+            $plain = null;
             foreach ($orders as $kind => $id) {
                 $order = wc_get_order($id);
                 do_action('woocommerce_store_api_checkout_order_processed', $order);
                 $record = $order->get_meta('_bil_order_documents', true, 'edit');
-                self::assertSame('Vilkår ved kjøp: 14 dager.', $record['terms']);
+                self::assertSame(['form'], array_keys($record));
                 self::assertSame($kind !== 'season', $record['form'] !== '');
                 $existing = ['existing-attachment.pdf'];
                 self::assertSame($existing, apply_filters('woocommerce_email_attachments', $existing, 'new_order', $order));
                 self::assertSame($existing, apply_filters('woocommerce_email_attachments', $existing, 'customer_refunded_order', $order));
                 $attachments = apply_filters('woocommerce_email_attachments', $existing, 'customer_processing_order', $order);
                 self::assertSame($existing[0], $attachments[0]);
-                self::assertCount($kind === 'season' ? 2 : 3, $attachments);
-                $terms = end($attachments);
-                self::assertSame('salgsbetingelser.pdf', basename($terms));
-                self::assertStringStartsWith('%PDF-', file_get_contents($terms));
+                self::assertCount($kind === 'season' ? 1 : 2, $attachments);
+                ob_start();
+                BIL_WP_Order_Documents::order_information($order, false, false, $email);
+                $notice = ob_get_clean();
+                self::assertStringContainsString('Ved billettkjøp:', $notice);
+                self::assertStringContainsString('Angreskjema følger med ved slike kjøp.', $notice);
+                self::assertStringContainsString('Salgsbetingelser', $notice);
+                self::assertStringContainsString('14 dager', $notice);
+                self::assertStringNotContainsString('Changed terms', $notice);
+                $html ??= $notice;
+                self::assertSame($html, $notice);
+                ob_start();
+                BIL_WP_Order_Documents::order_information($order, false, true, $email);
+                $notice = ob_get_clean();
+                self::assertStringContainsString('Ved billettkjøp:', $notice);
+                self::assertStringNotContainsString('<div', $notice);
+                $plain ??= $notice;
+                self::assertSame($plain, $notice);
+                ob_start();
+                BIL_WP_Order_Documents::order_information($order, true, false, $email);
+                self::assertSame('', ob_get_clean());
                 if ($kind !== 'season') {
                     self::assertStringStartsWith('%PDF-', file_get_contents($attachments[1]));
                     self::assertSame('angreskjema-q-0319b-2023.pdf', basename($attachments[1]));
                 }
             }
-            $old = new WC_Order();
+            // Old checkout metadata is not overwritten or rendered as a new PDF.
+            $old = wc_get_order($orders['season']);
+            $old->update_meta_data('_bil_order_documents', [
+                'terms' => 'Historic terms',
+                'form' => '',
+            ]);
+            $old->save_meta_data();
+            BIL_WP_Order_Documents::capture_store_api($old);
+            self::assertSame('Historic terms', wc_get_order($old->get_id())->get_meta('_bil_order_documents', true, 'edit')['terms']);
             self::assertSame([], BIL_WP_Order_Documents::attachments([], 'customer_completed_order', $old));
+
+            // Orders without the checkout snapshot still get the form for ordinary goods.
+            $manual = new WC_Order();
+            $goods = new WC_Order_Item_Product();
+            $goods->set_name('Manual goods');
+            $goods->set_quantity(1);
+            $manual->add_item($goods);
+            self::assertCount(1, BIL_WP_Order_Documents::attachments([], 'customer_completed_order', $manual));
+            $admin = WC()->mailer()->get_emails()['WC_Email_New_Order'];
+            ob_start();
+            BIL_WP_Order_Documents::order_information($old, false, false, $admin);
+            self::assertSame('', ob_get_clean());
         } finally {
             foreach ($orders as $id) {
                 wc_get_order($id)->delete(true);
