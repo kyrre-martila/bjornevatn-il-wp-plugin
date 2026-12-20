@@ -178,6 +178,11 @@ final class BIL_WP_Issuance {
 		return $year >= 2000 && $year <= 9999 && $id > 0 ? sprintf( 'BIL-%d-%04d', $year, $id ) : null;
 	}
 
+	public static function ticket_number( array $ticket ): ?string {
+		$id = (int) $ticket['id'];
+		return 'match' === ( $ticket['ticket_type'] ?? 'season' ) ? ( $id > 0 ? sprintf( 'BIL-K-%04d', $id ) : null ) : self::season_number( (int) $ticket['season_year'], $id );
+	}
+
 	/**
 	 * Activate the complete reserved order, never a partial set or revoked ticket.
 	 * Internal paid-order consumer only; refund/cancellation hooks must be completed

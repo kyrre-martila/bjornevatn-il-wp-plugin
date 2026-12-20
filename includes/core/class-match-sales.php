@@ -40,6 +40,8 @@ final class BIL_WP_Match_Sales {
 				'supports'            => false,
 			)
 		);
+		add_action( 'pre_get_posts', array( self::class, 'active_query' ) );
+		add_filter( 'get_post_metadata', array( self::class, 'public_sale_meta' ), 10, 4 );
 		add_action( 'add_meta_boxes_bil_match', array( self::class, 'source_box' ) );
 		add_action( 'admin_footer-post.php', array( self::class, 'source_form' ) );
 		add_action( 'admin_post_bil_create_match_sale', array( self::class, 'create_handler' ) );
@@ -246,6 +248,92 @@ final class BIL_WP_Match_Sales {
 			'start' => self::starts_at( $source['start'], $days ),
 			'end'   => $source['start'],
 		);
+	}
+
+	/** Sale ID is public; the entitlement always references the canonical source ID. */
+	public static function active_match( int $sale_id, ?int $now = null ): ?int {
+		$window = self::window( $sale_id );
+		$now    = $now ?? time();
+		if ( null === $window || null === $window['start'] || $now < $window['start'] || $now >= $window['end'] ) {
+			return null;
+		}
+		return (int) get_post_field( 'post_parent', $sale_id );
+	}
+
+	public static function active_sale( int $match_id ): ?int {
+		$id = self::find( $match_id );
+		return is_int( $id ) && self::active_match( $id ) === $match_id ? $id : null;
+	}
+
+	/** The opt-in shop query uses a safe empty post__in fallback on older releases. */
+	public static function active_query( WP_Query $query ): void {
+		if ( self::TYPE !== $query->get( 'post_type' ) || ! $query->get( 'bil_active_ticket_sales' ) ) {
+			return;
+		}
+		$query->set( 'post__in', array( 0 ) );
+		if ( ! function_exists( 'wc_get_product' ) || ! BIL_WP_Installer::ready() ) {
+			return;
+		}
+		$product = wc_get_product( BIL_WP_Ticket_Sale::match_product_id() );
+		if ( ! $product instanceof WC_Product || ! $product->is_purchasable() || ! $product->is_in_stock() ) {
+			return;
+		}
+		// Query only future canonical kickoffs; the final eligibility check uses the same sale window as checkout.
+		global $wpdb;
+		$ids = $wpdb->get_col( $wpdb->prepare(
+			'SELECT DISTINCT sale.ID FROM %i sale INNER JOIN %i source ON source.ID = sale.post_parent INNER JOIN %i kickoff ON kickoff.post_id = source.ID AND kickoff.meta_key = %s WHERE sale.post_type = %s AND sale.post_status = %s AND source.post_type = %s AND source.post_status = %s AND CAST(kickoff.meta_value AS UNSIGNED) > %d ORDER BY sale.ID DESC LIMIT 500',
+			$wpdb->posts,
+			$wpdb->posts,
+			$wpdb->postmeta,
+			'bil_match_start',
+			self::TYPE,
+			'publish',
+			'bil_match',
+			'publish',
+			time()
+		) );
+		$active = array();
+		foreach ( $ids as $id ) {
+			$match = self::active_match( (int) $id );
+			if ( null !== $match ) {
+				$source = self::source( $match );
+				if ( null !== $source ) {
+					$active[ (int) $id ] = $source['start'];
+				}
+			}
+		}
+		asort( $active, SORT_NUMERIC );
+		$query->set( 'post__in', $active ? array_keys( $active ) : array( 0 ) );
+		$query->set( 'orderby', 'post__in' );
+		$query->set( 'post_status', 'publish' );
+	}
+
+	/** Read-only public projection; source fields are never copied into the sale record. */
+	public static function public_sale_meta( $value, int $id, string $key, bool $single ) {
+		if ( null !== $value || ( '' !== $key && ! str_starts_with( $key, 'bil_match_' ) && 'bil_ticket_purchase_url' !== $key ) || self::TYPE !== get_post_type( $id ) ) {
+			return $value;
+		}
+		$match  = self::active_match( $id );
+		$source = null !== $match ? self::source( $match ) : null;
+		if ( null === $source ) {
+			return $value;
+		}
+		$data = array();
+		foreach ( $source as $field => $item ) {
+			$data[ 'bil_match_' . $field ] = array( $item );
+		}
+		$product = function_exists( 'wc_get_product' ) ? wc_get_product( BIL_WP_Ticket_Sale::match_product_id() ) : false;
+		if ( $product instanceof WC_Product && $product->is_purchasable() && $product->is_in_stock() ) {
+			$data['bil_ticket_purchase_url'] = array( add_query_arg( 'bil_match', $id, $product->get_permalink() ) );
+		}
+		if ( '' === $key ) {
+			$cache = wp_cache_get( $id, 'post_meta' );
+			if ( false === $cache ) {
+				$cache = update_meta_cache( 'post', array( $id ) )[ $id ] ?? array();
+			}
+			return array_merge( is_array( $cache ) ? $cache : array(), $data );
+		}
+		return isset( $data[ $key ] ) ? $data[ $key ] : $value;
 	}
 
 	/** Includes drafts/trash, so an existing record cannot be recreated accidentally. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.6 — 2026-12-21
+
+- Extend classic ticket checkout with explicit match-sale selection, shared holder/quantity validation and canonical match entitlement issuance.
+- Deliver match PDFs in native paid order emails and through authenticated My Account downloads; retain existing refund release barrier.
+- Keep match products unpublished until approval and acceptance testing.
+
 ## 0.6.5 — 2026-12-19
 
 - Attach season-card PDFs to paid native WooCommerce customer order emails, including mixed orders before physical fulfillment; retain bounded native-email recovery and private temporary attachments.

@@ -23,7 +23,7 @@ final class BIL_WP_Paid_Season_Orders {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof WC_Order ) {
 				// Private order note only, no holder names or QR credentials.
-				$order->add_order_note( __( 'BIL: Sesongkort kunne ikke utstedes automatisk. Kontroller ordren før ny utstedelse.', 'bjornevatn-il' ) );
+				$order->add_order_note( __( 'BIL: Billetter kunne ikke utstedes automatisk. Kontroller ordren før ny utstedelse.', 'bjornevatn-il' ) );
 			}
 		} elseif ( $result ) {
 			BIL_WP_Ticket_Email::queue( $order_id );
@@ -31,7 +31,7 @@ final class BIL_WP_Paid_Season_Orders {
 	}
 
 	private static function error(): WP_Error {
-		return new WP_Error( 'bil_paid_order_invalid', __( 'Ordren kan ikke brukes til utstedelse av sesongkort.', 'bjornevatn-il' ) );
+		return new WP_Error( 'bil_paid_order_invalid', __( 'Ordren kan ikke brukes til utstedelse av billetter.', 'bjornevatn-il' ) );
 	}
 
 	public static function eligible( WC_Order $order ): bool {
@@ -68,14 +68,14 @@ final class BIL_WP_Paid_Season_Orders {
 			$meta = BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META;
 			if ( ! $item->meta_exists( $meta ) ) {
 				// A configured ticket product must never be fulfilled without its snapshot.
-				if ( $item->get_product_id() === BIL_WP_Ticket_Sale::season_product_id() && $item->get_product_id() > 0 ) {
+				if ( in_array( $item->get_product_id(), array( BIL_WP_Ticket_Sale::season_product_id(), BIL_WP_Ticket_Sale::match_product_id() ), true ) && $item->get_product_id() > 0 ) {
 					return self::error();
 				}
 				continue;
 			}
 			$snapshot = $item->get_meta( $meta, true, 'edit' );
 			if ( ! is_array( $snapshot ) || array_key_exists( 'order_id', $snapshot ) || array_key_exists( 'order_item_id', $snapshot ) ||
-				'season' !== ( $snapshot['ticket_type'] ?? null ) || ! is_int( $snapshot['quantity'] ?? null ) ||
+				! is_int( $snapshot['quantity'] ?? null ) ||
 				(string) $snapshot['quantity'] !== (string) $item->get_quantity() || $item->get_order_id() !== $order_id ) {
 				return self::error();
 			}
