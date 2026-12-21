@@ -17,6 +17,21 @@ final class BIL_WP_Order_Documents {
 		add_filter( 'woocommerce_mail_callback', array( self::class, 'mail_callback' ), 50, 2 );
 		add_filter( 'woocommerce_email_enabled_customer_new_account', array( self::class, 'show_email_login' ), 10, 3 );
 		add_action( 'woocommerce_email_customer_details', array( self::class, 'order_information' ), 99, 4 );
+		add_filter( 'woocommerce_email_heading_customer_completed_order', array( self::class, 'completed_heading' ) );
+		add_filter( 'woocommerce_email_subject_customer_completed_order', array( self::class, 'completed_subject' ), 10, 2 );
+	}
+
+	/** A completed order may contain pickup goods, digital tickets, or both. */
+	public static function completed_heading(): string {
+		return __( 'Ordren din er ferdigbehandlet', 'bjornevatn-il' );
+	}
+
+	public static function completed_subject( string $subject, $order ): string {
+		if ( ! $order instanceof WC_Order ) {
+			return $subject;
+		}
+		/* translators: %s: order number. */
+		return sprintf( __( 'Ordre #%s er ferdigbehandlet – Bjørnevatn IL', 'bjornevatn-il' ), $order->get_order_number() );
 	}
 
 	/** Only the existing server-created, dated season entitlement proves an exception.

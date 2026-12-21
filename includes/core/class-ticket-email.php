@@ -95,7 +95,7 @@ final class BIL_WP_Ticket_Email {
 		$type  = $order->has_status( 'completed' ) ? 'WC_Email_Customer_Completed_Order' : 'WC_Email_Customer_Processing_Order';
 		$email = WC()->mailer()->get_emails()[ $type ] ?? null;
 		if ( ! $email instanceof WC_Email || ! $email->is_enabled() ) {
-			self::note( $order_id, __( 'BIL: Ordrebekreftelse er deaktivert. Sesongkort kan lastes ned på Min konto.', 'bjornevatn-il' ) );
+			self::note( $order_id, __( 'BIL: Ordrebekreftelse er deaktivert. Billetter kan lastes ned på Min side.', 'bjornevatn-il' ) );
 			return;
 		}
 		$email->trigger( $order_id );
@@ -149,8 +149,8 @@ final class BIL_WP_Ticket_Email {
 		foreach ( $order->get_items( 'line_item' ) as $item ) {
 			$snapshot = $item->get_meta( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, true, 'edit' );
 			if ( is_array( $snapshot ) && in_array( $snapshot['ticket_type'] ?? null, array( 'season', 'match' ), true ) ) {
-				$text = __( 'Billetter leveres som PDF etter bekreftet betaling. Du finner dem også på Min konto.', 'bjornevatn-il' );
-				$url  = wc_get_account_endpoint_url( 'bil-tickets' );
+				$text = __( 'Billetter og sesongkort sendes som PDF-vedlegg etter bekreftet betaling. Du finner dem også på Min side.', 'bjornevatn-il' );
+				$url  = wc_get_account_endpoint_url( 'dashboard' );
 				if ( $plain_text ) {
 					echo "\n" . esc_html( $text ) . ' ' . esc_url( $url ) . "\n";
 				} else {

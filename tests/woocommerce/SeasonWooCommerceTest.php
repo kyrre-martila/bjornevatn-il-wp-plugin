@@ -236,7 +236,7 @@ final class SeasonWooCommerceTest extends TestCase {
             $_POST['bil_ticket_sale_id'] = (string) $sale;
             self::assertFalse(apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 2));
             wc_clear_notices();
-            $_POST['bil_holders'] = ['Test Person', 'Test Person'];
+            $_POST['bil_holders'] = ['Test Person', 'Alexandria Kristine Østergård'];
             self::assertTrue(apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 2));
             self::assertIsString(WC()->cart->add_to_cart($product->get_id(), 2));
             update_post_meta($match, 'bil_match_start', time() + 10 * DAY_IN_SECONDS);
@@ -262,6 +262,18 @@ final class SeasonWooCommerceTest extends TestCase {
             $download = BIL_WP_Ticket_Account::prepare_download((int) $ids[0]);
             self::assertIsArray($download);
             self::assertStringStartsWith('%PDF-', $download['pdf']);
+            // Exercise actual generated PDF bytes for long names on the same paid match.
+            update_post_meta($match, 'bil_match_home', 'Bjørnevatn Hesseng Kirkenes Idrettslag Fotballforening');
+            update_post_meta($match, 'bil_match_away', 'Nordlys Fotballklubb Sør Varanger Idrettsforening Senior');
+            $long = BIL_WP_Ticket_Account::prepare_download((int) $ids[1]);
+            self::assertIsArray($long);
+            self::assertStringStartsWith('%PDF-', $long['pdf']);
+            $fixtureDir = getenv('BIL_PDF_TEST_DIR');
+            if ($fixtureDir !== false && $fixtureDir !== '') {
+                self::assertDirectoryExists($fixtureDir);
+                self::assertSame(strlen($download['pdf']), file_put_contents($fixtureDir . '/match-normal.pdf', $download['pdf']));
+                self::assertSame(strlen($long['pdf']), file_put_contents($fixtureDir . '/match-long.pdf', $long['pdf']));
+            }
             wp_set_current_user(0);
             self::assertTrue(is_wp_error(BIL_WP_Ticket_Account::prepare_download((int) $ids[0])));
         } finally {
@@ -356,6 +368,27 @@ final class SeasonWooCommerceTest extends TestCase {
         }
     }
 
+    public function test_completed_email_copy_for_physical_order(): void {
+        $order = new WC_Order();
+        $email = WC()->mailer()->get_emails()['WC_Email_Customer_Completed_Order'];
+        $previous = $email->object;
+        $email->object = $order;
+        try {
+            self::assertSame('Ordren din er ferdigbehandlet', $email->get_heading());
+            self::assertStringContainsString('ferdigbehandlet', $email->get_subject());
+            ob_start();
+            BIL_WP_Ticket_Email::information($order, false, false, $email);
+            self::assertSame('', ob_get_clean());
+            ob_start();
+            BIL_WP_Order_Documents::order_information($order, false, false, $email);
+            $legal = ob_get_clean();
+            self::assertStringContainsString('Angrerett:', $legal);
+            self::assertStringContainsString('Reklamasjon og klager:', $legal);
+        } finally {
+            $email->object = $previous;
+        }
+    }
+
     public function test_cod_manual_completion_attaches_to_native_email_once(): void {
         $this->assert_native_ticket_delivery(true);
     }
@@ -426,6 +459,7 @@ final class SeasonWooCommerceTest extends TestCase {
                     'to' => $mail['to'],
                     'pdfs' => array_map('file_get_contents', array_values($pdfs)),
                     'subject' => $mail['subject'],
+                    'message' => $mail['message'],
                 ];
             }
             return true;
@@ -442,6 +476,10 @@ final class SeasonWooCommerceTest extends TestCase {
                 self::assertSame([], $deliveries);
                 $order->update_status('completed');
             } else {
+                $order->update_status('on-hold');
+                self::assertTrue(is_wp_error(BIL_WP_Paid_Season_Orders::fulfill($id)));
+                self::assertSame([], $tickets());
+                self::assertSame([], $deliveries);
                 self::assertTrue($order->payment_complete('synthetic-paid'));
                 self::assertSame('processing', wc_get_order($id)->get_status());
             }
@@ -459,6 +497,13 @@ final class SeasonWooCommerceTest extends TestCase {
             self::assertContains($address, (array) $deliveries[0]['to']);
             self::assertCount(1, $deliveries[0]['pdfs']);
             self::assertStringStartsWith('%PDF-', $deliveries[0]['pdfs'][0]);
+            self::assertStringContainsString('PDF-vedlegg', $deliveries[0]['message']);
+            self::assertStringContainsString('Min side', $deliveries[0]['message']);
+            self::assertStringContainsString('Angrerett:', $deliveries[0]['message']);
+            if ($cod) {
+                self::assertStringContainsString('ferdigbehandlet', $deliveries[0]['subject']);
+                self::assertStringContainsString('Ordren din er ferdigbehandlet', $deliveries[0]['message']);
+            }
             self::assertSame(
                 ['state' => 'sent', 'attempt' => 1],
                 wc_get_order($id)->get_meta('_bil_season_ticket_email_state', true, 'edit')
