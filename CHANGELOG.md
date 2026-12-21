@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.10 — 2026-12-21
+
+- Make the existing authenticated ticket list the WooCommerce account dashboard; simplify navigation to tickets, purchases and profile, and group native address management under the profile.
+- Keep existing ticket URLs, PDF authorization, WooCommerce form handling and extension hooks; mark account pages non-cacheable.
+- Add semantic ticket status and holder markup for builder styling; cover dashboard routing, navigation and private ticket rendering in regression tests.
+
 ## 0.6.9 — 2026-12-21
 
 - Expose the single available season year and validated active match details through Etch's native post dynamic-data filter; templates own layout and presentation.

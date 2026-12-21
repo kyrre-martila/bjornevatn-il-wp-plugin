@@ -13,6 +13,9 @@ final class BIL_WP_Ticket_Account {
 	public static function register(): void {
 		add_filter( 'woocommerce_get_query_vars', array( self::class, 'query_vars' ) );
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'menu_items' ) );
+		add_filter( 'woocommerce_account_menu_item_classes', array( self::class, 'menu_classes' ), 10, 2 );
+		add_filter( 'wc_get_template', array( self::class, 'dashboard_template' ), 10, 2 );
+		add_action( 'woocommerce_after_edit_account_form', array( self::class, 'profile_addresses' ) );
 		add_action( 'woocommerce_account_' . self::ENDPOINT . '_endpoint', array( self::class, 'render' ) );
 		add_action( 'template_redirect', array( self::class, 'no_cache' ), 0 );
 		add_action( 'admin_post_' . self::DOWNLOAD, array( self::class, 'download' ) );
@@ -28,21 +31,49 @@ final class BIL_WP_Ticket_Account {
 	}
 
 	public static function menu_items( array $items ): array {
-		$result = array();
-		foreach ( $items as $key => $label ) {
-			$result[ $key ] = $label;
-			if ( 'orders' === $key ) {
-				$result[ self::ENDPOINT ] = __( 'Billetter', 'bjornevatn-il' );
-			}
+		unset( $items[ self::ENDPOINT ], $items['downloads'] );
+		if ( isset( $items['dashboard'] ) ) {
+			$items['dashboard'] = __( 'Mine billetter', 'bjornevatn-il' );
+		} else {
+			$items = array( self::ENDPOINT => __( 'Mine billetter', 'bjornevatn-il' ) ) + $items;
 		}
-		if ( ! isset( $result[ self::ENDPOINT ] ) ) {
-			$result[ self::ENDPOINT ] = __( 'Billetter', 'bjornevatn-il' );
+		if ( isset( $items['orders'] ) ) {
+			$items['orders'] = __( 'Mine kjøp', 'bjornevatn-il' );
 		}
-		return $result;
+		if ( isset( $items['edit-account'] ) ) {
+			$items['edit-account'] = __( 'Min profil', 'bjornevatn-il' );
+			unset( $items['edit-address'] );
+		}
+		return $items;
+	}
+
+	/** Keep legacy ticket and native address URLs usable, with their parent menu highlighted. */
+	public static function menu_classes( array $classes, string $endpoint ): array {
+		if ( ( 'dashboard' === $endpoint && is_wc_endpoint_url( self::ENDPOINT ) ) ||
+			( 'edit-account' === $endpoint && is_wc_endpoint_url( 'edit-address' ) ) ) {
+			$classes[] = 'is-active';
+		}
+		return array_unique( $classes );
+	}
+
+	/** Replace only the authenticated dashboard body, never WooCommerce form templates. */
+	public static function dashboard_template( string $template, string $name ): string {
+		return 'myaccount/dashboard.php' === $name && is_user_logged_in() ?
+			BIL_WP_DIR . 'includes/templates/account-dashboard.php' : $template;
+	}
+
+	/** Address overview is part of the profile; native links and forms handle edits. */
+	public static function profile_addresses(): void {
+		if ( ! is_user_logged_in() || ! function_exists( 'woocommerce_account_edit_address' ) || ! get_option( 'woocommerce_myaccount_edit_address_endpoint' ) ) {
+			return;
+		}
+		echo '<section class="bil-account-profile-addresses"><h2>' . esc_html__( 'Adresse', 'bjornevatn-il' ) . '</h2>';
+		woocommerce_account_edit_address( '' );
+		echo '</section>';
 	}
 
 	public static function no_cache(): void {
-		if ( function_exists( 'is_account_page' ) && is_account_page() && is_wc_endpoint_url( self::ENDPOINT ) ) {
+		if ( function_exists( 'is_account_page' ) && is_account_page() ) {
 			nocache_headers();
 			if ( ! defined( 'DONOTCACHEPAGE' ) ) {
 				define( 'DONOTCACHEPAGE', true );
@@ -541,11 +572,11 @@ final class BIL_WP_Ticket_Account {
 		}
 		echo '<h2>' . esc_html__( 'Mine billetter', 'bjornevatn-il' ) . '</h2>';
 		if ( ! $entries ) {
-			echo '<p>' . esc_html__( 'Ingen billetter blant disse kjøpene.', 'bjornevatn-il' ) . '</p>';
+			echo '<p>' . esc_html__( 'Du har ingen billetter blant disse kjøpene.', 'bjornevatn-il' ) . '</p>';
 		} else {
 			self::render_entries( $entries );
 		}
-		$url = wc_get_account_endpoint_url( self::ENDPOINT );
+		$url = wc_get_account_endpoint_url( 'dashboard' );
 		if ( $page > 1 ) {
 			echo '<p><a href="' . esc_url( add_query_arg( 'bil_ticket_page', $page - 1, $url ) ) . '">' . esc_html__( 'Nyere kjøp', 'bjornevatn-il' ) . '</a></p>';
 		}
@@ -569,13 +600,17 @@ final class BIL_WP_Ticket_Account {
 			/* translators: %d: season year. */
 			$title = 'match' === $ticket['ticket_type'] ? ( null === $source ? __( 'Kampbillett', 'bjornevatn-il' ) : $source['home'] . ' – ' . $source['away'] ) : sprintf( __( 'Sesongkort %d', 'bjornevatn-il' ), (int) $ticket['season_year'] );
 			echo '<article class="bil-account-ticket"><h3>' . esc_html( $title ) . '</h3>';
-			echo '<p>' . esc_html( $ticket['holder_name'] ) . '<br>' . esc_html( $entry['number'] ) . '<br>' . esc_html( $labels[ $entry['status'] ] ) . '</p>';
+			if ( null !== $source ) {
+				echo '<p>' . esc_html( wp_date( 'd.m.Y H:i', $source['start'] ) . ( '' !== $source['venue'] ? ' · ' . $source['venue'] : '' ) ) . '</p>';
+			}
+			echo '<div class="bil-account-ticket__meta"><p><span class="bil-account-ticket__holder">' . esc_html( $ticket['holder_name'] ) . '</span><span class="bil-account-ticket__number">' . esc_html( $entry['number'] ) . '</span></p>';
+			echo '<span class="bil-account-ticket__status bil-account-ticket__status--' . esc_attr( $entry['status'] ) . '">' . esc_html( $labels[ $entry['status'] ] ) . '</span></div>';
 			if ( 'active' === $entry['status'] ) {
 				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 				echo '<input type="hidden" name="action" value="' . esc_attr( self::DOWNLOAD ) . '">';
 				echo '<input type="hidden" name="ticket_id" value="' . esc_attr( (string) $ticket['id'] ) . '">';
 				wp_nonce_field( self::DOWNLOAD . '_' . $ticket['id'], '_wpnonce', false );
-				echo '<button type="submit" class="woocommerce-button button">' . esc_html__( 'Last ned PDF', 'bjornevatn-il' ) . '</button></form>';
+				echo '<button type="submit" class="woocommerce-button button">' . esc_html__( 'Last ned billett (PDF)', 'bjornevatn-il' ) . '</button></form>';
 				if ( 'season' === $ticket['ticket_type'] ) {
 					self::render_refund( $ticket );
 				}
