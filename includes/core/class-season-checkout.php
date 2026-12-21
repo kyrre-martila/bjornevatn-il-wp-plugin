@@ -8,6 +8,7 @@ final class BIL_WP_Season_Checkout {
 	private const SNAPSHOT = 'bil_ticket_snapshot';
 
 	public static function register(): void {
+		add_filter( 'etch/dynamic_data/post', array( self::class, 'ticket_dynamic_data' ), 10, 2 );
 		add_filter( 'woocommerce_is_purchasable', array( self::class, 'purchasable' ), 10, 2 );
 		add_filter( 'woocommerce_loop_add_to_cart_link', array( self::class, 'loop_link' ), 10, 2 );
 		add_filter( 'woocommerce_get_stock_html', array( self::class, 'stock_html' ), 10, 2 );
@@ -35,6 +36,39 @@ final class BIL_WP_Season_Checkout {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Strict positive integer.
 		$id = filter_var( wp_unslash( $input['bil_ticket_sale_id'] ?? '' ), FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
 		return false === $id ? 0 : $id;
+	}
+
+	/** Public, read-only data for native Etch product templates. No form or layout markup. */
+	public static function ticket_dynamic_data( array $data, int $post_id ): array {
+		if ( ! self::is_target( $post_id ) ) {
+			return $data;
+		}
+		if ( ! self::is_match( $post_id ) ) {
+			$selection = BIL_WP_Ticket_Sale::season_selection();
+			if ( $selection['in_window'] && ! $selection['show_picker'] ) {
+				$data['bil_ticket'] = array( 'season_year' => $selection['default_year'] );
+			}
+			return $data;
+		}
+		$product = wc_get_product( $post_id );
+		if ( ! $product instanceof WC_Product || ! $product->is_purchasable() ) {
+			return $data;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only product selection.
+		$match  = BIL_WP_Match_Sales::active_match( self::request_sale_id( $_GET ) );
+		$source = null !== $match ? BIL_WP_Match_Sales::source( $match ) : null;
+		if ( null !== $source ) {
+			$data['bil_ticket'] = array(
+				'match' => array(
+					'home'        => $source['home'],
+					'away'        => $source['away'],
+					'kickoff'     => wp_date( 'd.m.Y H:i', $source['start'] ),
+					'venue'       => $source['venue'],
+					'competition' => $source['competition'],
+				),
+			);
+		}
+		return $data;
 	}
 
 	public static function purchasable( bool $allowed, WC_Product $product ): bool {

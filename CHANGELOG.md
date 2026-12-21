@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.9 — 2026-12-21
+
+- Expose the single available season year and validated active match details through Etch's native post dynamic-data filter; templates own layout and presentation.
+- Keep WooCommerce form controls, holder validation, existing live totals and fallback ticket information unchanged.
+- Cover the public data projection for ordinary products, overlapping seasons and invalid or inactive match sales in WooCommerce integration tests.
+
 ## 0.6.8 — 2026-12-21
 
 - Show live ticket totals using WooCommerce tax-aware display prices and currency formatting; retain native cart calculations and validation.
