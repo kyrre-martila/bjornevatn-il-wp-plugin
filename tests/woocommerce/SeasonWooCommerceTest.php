@@ -2,6 +2,28 @@
 use PHPUnit\Framework\TestCase;
 
 final class SeasonWooCommerceTest extends TestCase {
+    public function test_account_navigation_and_native_templates(): void {
+        $items = [
+            'dashboard' => 'Dashboard', 'orders' => 'Orders', 'downloads' => 'Downloads',
+            'edit-address' => 'Addresses', 'edit-account' => 'Account', 'customer-logout' => 'Log out',
+        ];
+        self::assertSame([
+            'dashboard' => 'Mine billetter', 'orders' => 'Mine kjøp',
+            'edit-account' => 'Min profil', 'customer-logout' => 'Log out',
+        ], BIL_WP_Ticket_Account::menu_items($items));
+        self::assertSame('Addresses', BIL_WP_Ticket_Account::menu_items(['edit-address' => 'Addresses'])['edit-address']);
+        self::assertNotFalse(has_action('woocommerce_after_edit_account_form', [BIL_WP_Ticket_Account::class, 'profile_addresses']));
+        self::assertSame('native.php', BIL_WP_Ticket_Account::dashboard_template('native.php', 'myaccount/form-login.php'));
+        self::assertSame('native.php', BIL_WP_Ticket_Account::dashboard_template('native.php', 'myaccount/form-edit-account.php'));
+        $previous = get_current_user_id();
+        wp_set_current_user(0);
+        try {
+            self::assertSame('native.php', BIL_WP_Ticket_Account::dashboard_template('native.php', 'myaccount/dashboard.php'));
+        } finally {
+            wp_set_current_user($previous);
+        }
+    }
+
     public function test_paid_order_lifecycle(): void {
         self::assertTrue(class_exists('WooCommerce'));
         self::assertTrue(BIL_WP_Installer::install());
@@ -71,6 +93,14 @@ final class SeasonWooCommerceTest extends TestCase {
             self::assertIsArray($ids);
             self::assertCount(2, $ids);
             self::assertCount(2, array_unique($ids));
+            $dashboard = wc_get_template_html('myaccount/dashboard.php', ['current_user' => wp_get_current_user()]);
+            self::assertStringContainsString('Mine billetter', $dashboard);
+            self::assertStringContainsString('Test Person', $dashboard);
+            self::assertStringContainsString('bil-account-ticket__status--active', $dashboard);
+            self::assertStringContainsString('name="ticket_id"', $dashboard);
+            self::assertStringContainsString('name="_wpnonce"', $dashboard);
+            self::assertSame(BIL_WP_DIR . 'includes/templates/account-dashboard.php', apply_filters('wc_get_template', 'native.php', 'myaccount/dashboard.php'));
+
             self::assertSame($ids, BIL_WP_Paid_Season_Orders::fulfill($id));
             foreach ($ids as $ticket) {
                 $download = BIL_WP_Ticket_Account::prepare_download((int) $ticket);
