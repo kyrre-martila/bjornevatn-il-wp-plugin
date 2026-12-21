@@ -14,10 +14,14 @@ final class BIL_WP_Ticket_Account {
 		add_filter( 'woocommerce_get_query_vars', array( self::class, 'query_vars' ) );
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'menu_items' ) );
 		add_filter( 'woocommerce_account_menu_item_classes', array( self::class, 'menu_classes' ), 10, 2 );
-		add_filter( 'wc_get_template', array( self::class, 'dashboard_template' ), 10, 2 );
+		add_filter( 'wc_get_template', array( self::class, 'account_template' ), 10, 3 );
+		add_action( 'woocommerce_before_account_orders', array( self::class, 'orders_heading' ) );
+		add_action( 'woocommerce_before_edit_account_form', array( self::class, 'profile_heading' ) );
+		add_action( 'woocommerce_edit_account_form_fields', array( self::class, 'password_start' ), PHP_INT_MAX );
+		add_action( 'woocommerce_edit_account_form', array( self::class, 'password_end' ), PHP_INT_MIN );
 		add_action( 'woocommerce_after_edit_account_form', array( self::class, 'profile_addresses' ) );
 		add_action( 'woocommerce_account_content', array( self::class, 'logout_link' ), 99 );
-		add_filter( 'gettext_woocommerce', array( self::class, 'purchase_text' ), 10, 2 );
+		add_filter( 'gettext_woocommerce', array( self::class, 'account_text' ), 10, 2 );
 		add_filter( 'woocommerce_my_account_get_addresses', array( self::class, 'address_titles' ) );
 		add_filter( 'woocommerce_my_account_my_address_description', array( self::class, 'address_description' ) );
 		add_filter( 'woocommerce_my_account_edit_address_title', array( self::class, 'edit_address_title' ), 10, 2 );
@@ -61,10 +65,42 @@ final class BIL_WP_Ticket_Account {
 		return array_unique( $classes );
 	}
 
-	/** Replace only the authenticated dashboard body, never WooCommerce form templates. */
-	public static function dashboard_template( string $template, string $name ): string {
-		$dashboard = BIL_WP_DIR . 'includes/templates/account-dashboard.php';
-		return 'myaccount/dashboard.php' === $name && is_user_logged_in() && is_readable( $dashboard ) ? $dashboard : $template;
+	/** Replace dashboard and empty purchases only; retain native orders and form templates. */
+	public static function account_template( string $template, string $name, array $args = array() ): string {
+		if ( ! is_user_logged_in() ) {
+			return $template;
+		}
+		if ( 'myaccount/dashboard.php' === $name ) {
+			$custom = BIL_WP_DIR . 'includes/templates/account-dashboard.php';
+		} elseif ( 'myaccount/orders.php' === $name && false === ( $args['has_orders'] ?? null ) ) {
+			$custom = BIL_WP_DIR . 'includes/templates/account-empty-orders.php';
+		} else {
+			return $template;
+		}
+		return is_readable( $custom ) ? $custom : $template;
+	}
+
+	public static function orders_heading(): void {
+		echo '<h2>' . esc_html__( 'Mine kjøp', 'bjornevatn-il' ) . '</h2>';
+	}
+
+	public static function profile_heading(): void {
+		echo '<h2>' . esc_html__( 'Min profil', 'bjornevatn-il' ) . '</h2>';
+	}
+
+	/** Wrap only the native password fieldset, retaining the original fields and save form. */
+	public static function password_start(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Presentation only; open the panel on a submitted profile form, including validation errors.
+		$open = isset( $_POST['save_account_details'] );
+		echo '<details class="bil-account-password"';
+		if ( $open ) {
+			echo ' open';
+		}
+		echo '><summary>' . esc_html__( 'Endre passord', 'bjornevatn-il' ) . '</summary>';
+	}
+
+	public static function password_end(): void {
+		echo '</details>';
 	}
 
 	/** Address overview is part of the profile; native links and forms handle edits. */
@@ -72,7 +108,11 @@ final class BIL_WP_Ticket_Account {
 		if ( ! is_user_logged_in() || ! function_exists( 'woocommerce_account_edit_address' ) || ! get_option( 'woocommerce_myaccount_edit_address_endpoint', 'edit-address' ) ) {
 			return;
 		}
-		echo '<section class="bil-account-profile-addresses" aria-label="' . esc_attr__( 'Adresse', 'bjornevatn-il' ) . '">';
+		$single = wc_ship_to_billing_address_only() || ! wc_shipping_enabled();
+		echo '<section class="' . esc_attr( $single ? 'bil-account-profile-addresses bil-account-addresses--single' : 'bil-account-profile-addresses' ) . '" aria-label="' . esc_attr__( 'Adresse', 'bjornevatn-il' ) . '">';
+		if ( $single ) {
+			echo '<h2>' . esc_html__( 'Adresse', 'bjornevatn-il' ) . '</h2>';
+		}
 		woocommerce_account_edit_address( '' );
 		echo '</section>';
 	}
@@ -85,12 +125,30 @@ final class BIL_WP_Ticket_Account {
 		echo '<p class="bil-account-logout"><a href="' . esc_url( wc_get_account_endpoint_url( 'customer-logout' ) ) . '">' . esc_html__( 'Logg ut', 'bjornevatn-il' ) . '</a></p>';
 	}
 
-	/** WooCommerce's native empty-orders template has no message/button text filter. */
-	public static function purchase_text( string $translation, string $text ): string {
-		if ( ! in_array( $text, array( 'No order has been made yet.', 'Browse products' ), true ) || ! is_user_logged_in() || ! is_account_page() || ! is_wc_endpoint_url( 'orders' ) ) {
+	/** Scope native string changes to the relevant customer account endpoints. */
+	public static function account_text( string $translation, string $text ): string {
+		if ( ! in_array( $text, array( 'Current password (leave blank to leave unchanged)', 'New password (leave blank to leave unchanged)', 'You have not set up this type of address yet.', 'Add %s', 'Edit %s' ), true ) || ! is_user_logged_in() || ! is_account_page() ) {
 			return $translation;
 		}
-		return 'Browse products' === $text ? __( 'Gå til nettbutikken', 'bjornevatn-il' ) : __( 'Du har ingen kjøp ennå.', 'bjornevatn-il' );
+		if ( is_wc_endpoint_url( 'edit-account' ) ) {
+			if ( 'Current password (leave blank to leave unchanged)' === $text ) {
+				return __( 'Nåværende passord', 'bjornevatn-il' );
+			}
+			if ( 'New password (leave blank to leave unchanged)' === $text ) {
+				return __( 'Nytt passord', 'bjornevatn-il' );
+			}
+		}
+		if ( ( is_wc_endpoint_url( 'edit-account' ) || is_wc_endpoint_url( 'edit-address' ) ) && ( wc_ship_to_billing_address_only() || ! wc_shipping_enabled() ) ) {
+			switch ( $text ) {
+				case 'You have not set up this type of address yet.':
+					return __( 'Du har ikke registrert en adresse ennå.', 'bjornevatn-il' );
+				case 'Add %s':
+					return __( 'Legg til adresse', 'bjornevatn-il' );
+				case 'Edit %s':
+					return __( 'Rediger adresse', 'bjornevatn-il' );
+			}
+		}
+		return $translation;
 	}
 
 	public static function address_titles( array $addresses ): array {

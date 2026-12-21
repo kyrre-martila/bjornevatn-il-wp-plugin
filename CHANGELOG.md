@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.12 — 2026-12-21
+
+- Align the empty purchase state with the ticket empty state; preserve native populated order views and WooCommerce hooks.
+- Add account section headings and a collapsible password fieldset using native form hooks, preserving WooCommerce validation and nonce handling.
+- Simplify single-address text and include the empty-order template in release package verification.
+
 ## 0.6.11 — 2026-12-21
 
 - Include the account dashboard template in the release ZIP and verify its presence in the packaged artifact.

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Bjørnevatn IL – WP Plugin
  * Description: Modulært fundament for Bjørnevatn IL.
- * Version: 0.6.11
+ * Version: 0.6.12
  * Author: Bjørnevatn Idrettslag
  * Requires at least: 7.0
  * Requires PHP: 8.3
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'BIL_WP_VERSION', '0.6.11' );
+define( 'BIL_WP_VERSION', '0.6.12' );
 define( 'BIL_WP_FILE', __FILE__ );
 define( 'BIL_WP_DIR', plugin_dir_path( __FILE__ ) );
 require_once BIL_WP_DIR . 'includes/class-plugin.php';
