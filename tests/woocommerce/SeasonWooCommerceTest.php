@@ -79,6 +79,12 @@ final class SeasonWooCommerceTest extends TestCase {
 
     public function test_match_bound_purchase_and_download(): void {
         self::assertTrue(BIL_WP_Installer::install());
+        // The test bootstrap loads WordPress before registering the plugin's init hooks.
+        BIL_WP_Football::register();
+        BIL_WP_Match_Sales::register();
+        self::assertTrue(post_type_exists('bil_match'));
+        self::assertTrue(post_type_exists('bil_ticket_match'));
+        self::assertNotFalse(has_action('pre_get_posts', [BIL_WP_Match_Sales::class, 'active_query']));
         $owner = wp_create_user('bil_match_owner', wp_generate_password(), 'match-owner@example.test');
         self::assertIsInt($owner);
         $match = wp_insert_post(['post_type' => 'bil_match', 'post_status' => 'publish', 'post_title' => 'Synthetic home match']);
@@ -91,6 +97,7 @@ final class SeasonWooCommerceTest extends TestCase {
         self::assertGreaterThan(0, $sale);
         $product = new WC_Product_Simple();
         $product->set_name('Synthetic match ticket');
+        $product->set_status('publish');
         $product->set_regular_price('100');
         $product->set_virtual(true);
         $product->set_catalog_visibility('hidden');
@@ -100,6 +107,8 @@ final class SeasonWooCommerceTest extends TestCase {
         WC()->initialize_session();
         WC()->initialize_cart();
         try {
+            self::assertTrue($product->is_purchasable());
+            self::assertTrue($product->is_in_stock());
             self::assertSame($match, BIL_WP_Match_Sales::active_match($sale));
             $query = new WP_Query([
                 'post_type' => 'bil_ticket_match', 'post_status' => 'publish',
