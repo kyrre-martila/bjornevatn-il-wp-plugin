@@ -2,9 +2,9 @@
 
 ## 0.6.9 — 2026-12-21
 
-- Put match details ahead of the price in dedicated ticket layouts without moving submitted form controls.
-- Show the selected season in the ticket heading and expose the native quantity label with ticket-specific wording.
-- Cover both ticket types, season changes, accessible labels and existing live totals in regression tests.
+- Expose the single available season year and validated active match details through Etch's native post dynamic-data filter; templates own layout and presentation.
+- Keep WooCommerce form controls, holder validation, existing live totals and fallback ticket information unchanged.
+- Cover the public data projection for ordinary products, overlapping seasons and invalid or inactive match sales in WooCommerce integration tests.
 
 ## 0.6.8 — 2026-12-21
 

@@ -31,6 +31,21 @@ final class SeasonWooCommerceTest extends TestCase {
         try {
             self::assertTrue($product->is_purchasable());
             $this->assert_ticket_display_totals($product);
+            $data = ['title' => $product->get_name()];
+            self::assertSame($data + ['bil_ticket' => ['season_year' => $year]], apply_filters('etch/dynamic_data/post', $data, $product->get_id()));
+            self::assertSame($data, apply_filters('etch/dynamic_data/post', $data, 0));
+            $settings = get_option('bil_settings');
+            update_option('bil_settings', array_merge($settings, ['next_season_sale_start' => $today->format('Y-m-d')]));
+            try {
+                self::assertTrue(BIL_WP_Ticket_Sale::season_selection()['show_picker']);
+                self::assertSame($data, apply_filters('etch/dynamic_data/post', $data, $product->get_id()));
+                update_option('bil_settings', array_merge($settings, ['season_sale_end' => '', 'next_season_sale_start' => $today->format('Y-m-d')]));
+                self::assertSame($data + ['bil_ticket' => ['season_year' => $year + 1]], apply_filters('etch/dynamic_data/post', $data, $product->get_id()));
+                update_option('bil_settings', array_merge($settings, ['season_sale_end' => '', 'next_season_sale_start' => '']));
+                self::assertSame($data, apply_filters('etch/dynamic_data/post', $data, $product->get_id()));
+            } finally {
+                update_option('bil_settings', $settings);
+            }
             self::assertSame('', BIL_WP_Season_Checkout::stock_html('Available', $product));
             $ordinary = new WC_Product_Simple();
             self::assertSame('Available', BIL_WP_Season_Checkout::stock_html('Available', $ordinary));
@@ -95,6 +110,8 @@ final class SeasonWooCommerceTest extends TestCase {
         self::assertGreaterThan(0, $match);
         update_post_meta($match, 'bil_match_home', 'Bjørnevatn');
         update_post_meta($match, 'bil_match_away', 'Synthetic visitor');
+        update_post_meta($match, 'bil_match_venue', 'Synthetic stadium');
+        update_post_meta($match, 'bil_match_competition', 'Synthetic league');
         $kickoff = time() + 3600;
         update_post_meta($match, 'bil_match_start', $kickoff);
         $sale = wp_insert_post(['post_type' => 'bil_ticket_match', 'post_status' => 'publish', 'post_title' => 'Synthetic sale', 'post_parent' => $match]);
@@ -200,7 +217,32 @@ final class SeasonWooCommerceTest extends TestCase {
             self::assertStringContainsString('name="bil_ticket_sale_id" value="' . $sale . '"', $markup);
             self::assertStringContainsString('name="bil_holders[]"', $markup);
             self::assertStringContainsString('Bjørnevatn – Synthetic visitor', $markup);
-            $this->assert_ticket_display_totals($product, true);
+            $data = ['title' => $product->get_name()];
+            $expected = [
+                'home' => 'Bjørnevatn',
+                'away' => 'Synthetic visitor',
+                'kickoff' => wp_date('d.m.Y H:i', (int) get_post_meta((int) get_post_field('post_parent', $sale), 'bil_match_start', true)),
+                'venue' => 'Synthetic stadium',
+                'competition' => 'Synthetic league',
+            ];
+            self::assertSame($data + ['bil_ticket' => ['match' => $expected]], apply_filters('etch/dynamic_data/post', $data, $product->get_id()));
+            $validGet = $_GET;
+            unset($_GET['bil_ticket_sale_id']);
+            self::assertSame($data, apply_filters('etch/dynamic_data/post', $data, $product->get_id()));
+            foreach (['0', 'not-a-sale', (string) get_post_field('post_parent', $sale), ['1']] as $invalidSale) {
+                $_GET['bil_ticket_sale_id'] = $invalidSale;
+                self::assertSame($data, apply_filters('etch/dynamic_data/post', $data, $product->get_id()));
+            }
+            $_GET = $validGet;
+            $source = (int) get_post_field('post_parent', $sale);
+            $start = get_post_meta($source, 'bil_match_start', true);
+            update_post_meta($source, 'bil_match_start', time() + 10 * DAY_IN_SECONDS);
+            try {
+                self::assertSame($data, apply_filters('etch/dynamic_data/post', $data, $product->get_id()));
+            } finally {
+                update_post_meta($source, 'bil_match_start', $start);
+            }
+            $this->assert_ticket_display_totals($product);
         } finally {
             $_GET = $oldGet;
             $_POST = $oldPost;
@@ -209,7 +251,7 @@ final class SeasonWooCommerceTest extends TestCase {
         }
     }
 
-    private function assert_ticket_display_totals(WC_Product $product, bool $isMatch = false): void {
+    private function assert_ticket_display_totals(WC_Product $product): void {
         $previousProduct = $GLOBALS['product'] ?? null;
         $GLOBALS['product'] = $product;
         ob_start();
@@ -218,17 +260,6 @@ final class SeasonWooCommerceTest extends TestCase {
         } finally {
             $markup = ob_get_clean();
             $GLOBALS['product'] = $previousProduct;
-        }
-        if ($isMatch) {
-            self::assertStringContainsString('data-quantity-label="Antall billetter"', $markup);
-            self::assertStringContainsString('class="bil-ticket-match"', $markup);
-            self::assertStringNotContainsString('data-season-title=', $markup);
-        } else {
-            self::assertStringContainsString('data-quantity-label="Antall sesongkort"', $markup);
-            $selection = BIL_WP_Ticket_Sale::season_selection();
-            foreach ($selection['show_picker'] ? $selection['years'] : [$selection['default_year']] as $year) {
-                self::assertStringContainsString('data-season-title="Sesongkort ' . $year . '"', $markup);
-            }
         }
         foreach ([1, 2, 5] as $quantity) {
             $expected = html_entity_decode(wp_strip_all_tags(wc_price(wc_get_price_to_display($product, ['qty' => $quantity]))), ENT_QUOTES, 'UTF-8');
