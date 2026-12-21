@@ -211,13 +211,15 @@ final class BIL_WP_Ticket_PDF {
 		$left        = array_shift( $words );
 		$space_width = $document->GetStringWidth( ' ' );
 		$left_width  = $document->GetStringWidth( $left );
-		while ( count( $words ) > 1 ) {
+		$remaining   = count( $words );
+		while ( $remaining > 1 ) {
 			$next_width = $left_width + $space_width + $document->GetStringWidth( $words[0] );
 			if ( abs( $next_width - $width / 2 ) >= abs( $left_width - $width / 2 ) ) {
 				break;
 			}
 			$left       = $left . ' ' . array_shift( $words );
 			$left_width = $next_width;
+			--$remaining;
 		}
 		self::draw_text( $document, $left, 12, $baseline - 4, 18, 96, false, $white, 8 );
 		self::draw_text( $document, implode( ' ', $words ), 12, $baseline + 4, 18, 96, false, $white, 8 );
