@@ -30,6 +30,10 @@ final class SeasonWooCommerceTest extends TestCase {
         self::assertNotFalse(has_action('woocommerce_account_bil-tickets_endpoint', [BIL_WP_Ticket_Account::class, 'render']));
         try {
             self::assertTrue($product->is_purchasable());
+            $this->assert_ticket_display_totals($product);
+            self::assertSame('', BIL_WP_Season_Checkout::stock_html('Available', $product));
+            $ordinary = new WC_Product_Simple();
+            self::assertSame('Available', BIL_WP_Season_Checkout::stock_html('Available', $ordinary));
             $_POST = ['bil_season_year' => (string) $year, 'bil_holders' => ['Test Person']];
             self::assertFalse(apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 2));
             wc_clear_notices();
@@ -195,11 +199,29 @@ final class SeasonWooCommerceTest extends TestCase {
             }
             self::assertStringContainsString('name="bil_ticket_sale_id" value="' . $sale . '"', $markup);
             self::assertStringContainsString('name="bil_holders[]"', $markup);
+            self::assertStringContainsString('Bjørnevatn – Synthetic visitor', $markup);
+            $this->assert_ticket_display_totals($product);
         } finally {
             $_GET = $oldGet;
             $_POST = $oldPost;
             $_SERVER = $oldServer;
             $GLOBALS['product'] = $oldProduct;
+        }
+    }
+
+    private function assert_ticket_display_totals(WC_Product $product): void {
+        $previousProduct = $GLOBALS['product'] ?? null;
+        $GLOBALS['product'] = $product;
+        ob_start();
+        try {
+            BIL_WP_Season_Checkout::render_fields();
+        } finally {
+            $markup = ob_get_clean();
+            $GLOBALS['product'] = $previousProduct;
+        }
+        foreach ([1, 2, 5] as $quantity) {
+            $expected = html_entity_decode(wp_strip_all_tags(wc_price(wc_get_price_to_display($product, ['qty' => $quantity]))), ENT_QUOTES, 'UTF-8');
+            self::assertStringContainsString('data-total-' . $quantity . '="' . esc_attr($expected) . '"', $markup);
         }
     }
 

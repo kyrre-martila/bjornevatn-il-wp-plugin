@@ -10,6 +10,7 @@ final class BIL_WP_Season_Checkout {
 	public static function register(): void {
 		add_filter( 'woocommerce_is_purchasable', array( self::class, 'purchasable' ), 10, 2 );
 		add_filter( 'woocommerce_loop_add_to_cart_link', array( self::class, 'loop_link' ), 10, 2 );
+		add_filter( 'woocommerce_get_stock_html', array( self::class, 'stock_html' ), 10, 2 );
 		add_filter( 'woocommerce_quantity_input_args', array( self::class, 'quantity_args' ), 10, 2 );
 		add_action( 'woocommerce_single_product_summary', array( self::class, 'availability_message' ), 29 );
 		add_action( 'woocommerce_before_add_to_cart_button', array( self::class, 'render_fields' ) );
@@ -48,6 +49,10 @@ final class BIL_WP_Season_Checkout {
 			return '';
 		}
 		return sprintf( '<a class="button" href="%s">%s</a>', esc_url( $product->get_permalink() ), esc_html( $product->is_purchasable() ? __( 'Velg sesongkort', 'bjornevatn-il' ) : __( 'Se sesongkort', 'bjornevatn-il' ) ) );
+	}
+
+	public static function stock_html( string $html, WC_Product $product ): string {
+		return self::is_target( $product->get_id() ) && $product->is_in_stock() && ! $product->is_on_backorder() ? '' : $html;
 	}
 
 	public static function quantity_args( array $args, WC_Product $product ): array {
@@ -95,7 +100,16 @@ final class BIL_WP_Season_Checkout {
 		<div class="bil-season-fields">
 			<?php if ( $is_match ) : ?>
 				<input type="hidden" name="bil_ticket_sale_id" value="<?php echo esc_attr( (string) $sale_id ); ?>">
-				<p><?php echo esc_html( $source['home'] . ' – ' . $source['away'] . ' | ' . wp_date( 'd.m.Y H:i', $source['start'] ) ); ?></p>
+				<div class="bil-ticket-match">
+					<strong><?php echo esc_html( $source['home'] . ' – ' . $source['away'] ); ?></strong>
+					<span><?php echo esc_html( wp_date( 'd.m.Y H:i', $source['start'] ) ); ?></span>
+					<?php if ( '' !== $source['venue'] ) : ?>
+						<span><?php echo esc_html( $source['venue'] ); ?></span>
+					<?php endif; ?>
+					<?php if ( '' !== $source['competition'] ) : ?>
+						<span><?php echo esc_html( $source['competition'] ); ?></span>
+					<?php endif; ?>
+				</div>
 			<?php elseif ( $selection['show_picker'] ) : ?>
 				<fieldset class="bil-season-years">
 					<legend><?php esc_html_e( 'Velg sesong', 'bjornevatn-il' ); ?></legend>
@@ -116,6 +130,21 @@ final class BIL_WP_Season_Checkout {
 					</label>
 				<?php endfor; ?>
 			</fieldset>
+			<?php
+			// WooCommerce owns tax display, currency formatting and the actual cart price.
+			$totals = array();
+			for ( $count = 1; $count <= BIL_WP_Ticket_Sale::MAX_HOLDERS; ++$count ) {
+				$totals[ $count ] = html_entity_decode( wp_strip_all_tags( wc_price( wc_get_price_to_display( $product, array( 'qty' => $count ) ) ) ), ENT_QUOTES, 'UTF-8' );
+			}
+			?>
+			<div class="bil-ticket-total" hidden>
+				<span><?php esc_html_e( 'Totalt', 'bjornevatn-il' ); ?></span>
+				<output aria-live="polite"
+					<?php foreach ( $totals as $count => $total ) : ?>
+						data-total-<?php echo (int) $count; ?>="<?php echo esc_attr( $total ); ?>"
+					<?php endforeach; ?>
+				><?php echo esc_html( $totals[1] ); ?></output>
+			</div>
 		</div>
 		<?php
 	}

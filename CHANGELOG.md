@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.8 — 2026-12-21
+
+- Show live ticket totals using WooCommerce tax-aware display prices and currency formatting; retain native cart calculations and validation.
+- Improve holder fields and selected match information, and omit positive stock text for configured ticket products only.
+- Add checkout quantity and display-price regression coverage.
+
 ## 0.6.7 — 2026-12-21
 
 - Fix match-ticket product routing by using a dedicated `bil_ticket_sale_id` request parameter instead of the public `bil_match` post-type query variable.
