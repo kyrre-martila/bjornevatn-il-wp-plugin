@@ -328,7 +328,7 @@ final class BIL_WP_Match_Sales {
 		$product_id = BIL_WP_Ticket_Sale::match_product_id();
 		$product    = $product_id > 0 && function_exists( 'wc_get_product' ) ? wc_get_product( $product_id ) : false;
 		if ( $product instanceof WC_Product && $product->is_purchasable() && $product->is_in_stock() ) {
-			$data['bil_ticket_purchase_url'] = array( add_query_arg( 'bil_match', $id, $product->get_permalink() ) );
+			$data['bil_ticket_purchase_url'] = array( add_query_arg( 'bil_ticket_sale_id', $id, $product->get_permalink() ) );
 		}
 		if ( '' === $key ) {
 			$cache = wp_cache_get( $id, 'post_meta' );

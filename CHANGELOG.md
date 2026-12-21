@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.7 — 2026-12-21
+
+- Fix match-ticket product routing by using a dedicated `bil_ticket_sale_id` request parameter instead of the public `bil_match` post-type query variable.
+- Cover real WordPress request routing and rendered holder fields in the WooCommerce regression suite.
+
 ## 0.6.6 — 2026-12-21
 
 - Extend classic ticket checkout with explicit match-sale selection, shared holder/quantity validation and canonical match entitlement issuance.

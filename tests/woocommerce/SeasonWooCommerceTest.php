@@ -116,13 +116,14 @@ final class SeasonWooCommerceTest extends TestCase {
             ]);
             self::assertContains($sale, $query->posts);
             self::assertSame('Bjørnevatn', get_post_meta($sale, 'bil_match_home', true));
-            self::assertStringContainsString('bil_match=' . $sale, get_post_meta($sale, 'bil_ticket_purchase_url', true));
+            $purchaseUrl = get_post_meta($sale, 'bil_ticket_purchase_url', true);
+            $this->assert_match_product_route($purchaseUrl, $product, $sale);
             self::assertNull(BIL_WP_Match_Sales::active_match($sale, $kickoff));
             self::assertNull(BIL_WP_Ticket_Sale::match_snapshot($match, 1, ['Test Person']));
             $_POST = ['bil_holders' => ['Test Person']];
             self::assertFalse(apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 1));
             wc_clear_notices();
-            $_POST['bil_match'] = (string) $sale;
+            $_POST['bil_ticket_sale_id'] = (string) $sale;
             self::assertFalse(apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 2));
             wc_clear_notices();
             $_POST['bil_holders'] = ['Test Person', 'Test Person'];
@@ -157,6 +158,48 @@ final class SeasonWooCommerceTest extends TestCase {
             $_POST = [];
             WC()->cart->empty_cart();
             wp_set_current_user(0);
+        }
+    }
+
+    private function assert_match_product_route(string $url, WC_Product $product, int $sale): void {
+        parse_str((string) wp_parse_url($url, PHP_URL_QUERY), $args);
+        self::assertSame((string) $sale, $args['bil_ticket_sale_id'] ?? null);
+        self::assertArrayNotHasKey('bil_match', $args);
+
+        // Exercise real WordPress request parsing with a plain product route.
+        // The old bil_match key is a public CPT query var and hijacks this route.
+        $oldGet = $_GET;
+        $oldPost = $_POST;
+        $oldServer = $_SERVER;
+        $oldProduct = $GLOBALS['product'] ?? null;
+        try {
+            $_GET = array_merge($args, ['post_type' => 'product', 'p' => (string) $product->get_id()]);
+            $_POST = [];
+            $_SERVER['REQUEST_URI'] = '/?' . http_build_query($_GET);
+            $_SERVER['PHP_SELF'] = '/index.php';
+            $_SERVER['REQUEST_METHOD'] = 'GET';
+            unset($_SERVER['PATH_INFO']);
+            $request = clone $GLOBALS['wp'];
+            self::assertTrue($request->parse_request());
+            self::assertSame('product', $request->query_vars['post_type'] ?? null);
+            $query = new WP_Query($request->query_vars);
+            self::assertTrue($query->is_singular('product'));
+            self::assertSame($product->get_id(), $query->get_queried_object_id());
+
+            $GLOBALS['product'] = $product;
+            ob_start();
+            try {
+                BIL_WP_Season_Checkout::render_fields();
+            } finally {
+                $markup = ob_get_clean();
+            }
+            self::assertStringContainsString('name="bil_ticket_sale_id" value="' . $sale . '"', $markup);
+            self::assertStringContainsString('name="bil_holders[]"', $markup);
+        } finally {
+            $_GET = $oldGet;
+            $_POST = $oldPost;
+            $_SERVER = $oldServer;
+            $GLOBALS['product'] = $oldProduct;
         }
     }
 
