@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.11 — 2026-12-21
+
+- Include the account dashboard template in the release ZIP and verify its presence in the packaged artifact.
+- Add an empty ticket state linking to the ticket sales page; simplify native purchase and address text and move nonce-protected logout below account content.
+- Preserve native WooCommerce profile validation, ticket ownership, download permissions and existing account endpoints.
+
 ## 0.6.10 — 2026-12-21
 
 - Make the existing authenticated ticket list the WooCommerce account dashboard; simplify navigation to tickets, purchases and profile, and group native address management under the profile.

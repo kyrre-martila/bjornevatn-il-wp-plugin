@@ -16,6 +16,11 @@ final class BIL_WP_Ticket_Account {
 		add_filter( 'woocommerce_account_menu_item_classes', array( self::class, 'menu_classes' ), 10, 2 );
 		add_filter( 'wc_get_template', array( self::class, 'dashboard_template' ), 10, 2 );
 		add_action( 'woocommerce_after_edit_account_form', array( self::class, 'profile_addresses' ) );
+		add_action( 'woocommerce_account_content', array( self::class, 'logout_link' ), 99 );
+		add_filter( 'gettext_woocommerce', array( self::class, 'purchase_text' ), 10, 2 );
+		add_filter( 'woocommerce_my_account_get_addresses', array( self::class, 'address_titles' ) );
+		add_filter( 'woocommerce_my_account_my_address_description', array( self::class, 'address_description' ) );
+		add_filter( 'woocommerce_my_account_edit_address_title', array( self::class, 'edit_address_title' ), 10, 2 );
 		add_action( 'woocommerce_account_' . self::ENDPOINT . '_endpoint', array( self::class, 'render' ) );
 		add_action( 'template_redirect', array( self::class, 'no_cache' ), 0 );
 		add_action( 'admin_post_' . self::DOWNLOAD, array( self::class, 'download' ) );
@@ -31,7 +36,7 @@ final class BIL_WP_Ticket_Account {
 	}
 
 	public static function menu_items( array $items ): array {
-		unset( $items[ self::ENDPOINT ], $items['downloads'] );
+		unset( $items[ self::ENDPOINT ], $items['downloads'], $items['customer-logout'] );
 		if ( isset( $items['dashboard'] ) ) {
 			$items['dashboard'] = __( 'Mine billetter', 'bjornevatn-il' );
 		} else {
@@ -58,18 +63,49 @@ final class BIL_WP_Ticket_Account {
 
 	/** Replace only the authenticated dashboard body, never WooCommerce form templates. */
 	public static function dashboard_template( string $template, string $name ): string {
-		return 'myaccount/dashboard.php' === $name && is_user_logged_in() ?
-			BIL_WP_DIR . 'includes/templates/account-dashboard.php' : $template;
+		$dashboard = BIL_WP_DIR . 'includes/templates/account-dashboard.php';
+		return 'myaccount/dashboard.php' === $name && is_user_logged_in() && is_readable( $dashboard ) ? $dashboard : $template;
 	}
 
 	/** Address overview is part of the profile; native links and forms handle edits. */
 	public static function profile_addresses(): void {
-		if ( ! is_user_logged_in() || ! function_exists( 'woocommerce_account_edit_address' ) || ! get_option( 'woocommerce_myaccount_edit_address_endpoint' ) ) {
+		if ( ! is_user_logged_in() || ! function_exists( 'woocommerce_account_edit_address' ) || ! get_option( 'woocommerce_myaccount_edit_address_endpoint', 'edit-address' ) ) {
 			return;
 		}
-		echo '<section class="bil-account-profile-addresses"><h2>' . esc_html__( 'Adresse', 'bjornevatn-il' ) . '</h2>';
+		echo '<section class="bil-account-profile-addresses" aria-label="' . esc_attr__( 'Adresse', 'bjornevatn-il' ) . '">';
 		woocommerce_account_edit_address( '' );
 		echo '</section>';
+	}
+
+	/** Keep the native nonce-protected logout URL outside the primary navigation. */
+	public static function logout_link(): void {
+		if ( ! is_user_logged_in() || ! get_option( 'woocommerce_logout_endpoint', 'customer-logout' ) ) {
+			return;
+		}
+		echo '<p class="bil-account-logout"><a href="' . esc_url( wc_get_account_endpoint_url( 'customer-logout' ) ) . '">' . esc_html__( 'Logg ut', 'bjornevatn-il' ) . '</a></p>';
+	}
+
+	/** WooCommerce's native empty-orders template has no message/button text filter. */
+	public static function purchase_text( string $translation, string $text ): string {
+		if ( ! in_array( $text, array( 'No order has been made yet.', 'Browse products' ), true ) || ! is_user_logged_in() || ! is_account_page() || ! is_wc_endpoint_url( 'orders' ) ) {
+			return $translation;
+		}
+		return 'Browse products' === $text ? __( 'Gå til nettbutikken', 'bjornevatn-il' ) : __( 'Du har ingen kjøp ennå.', 'bjornevatn-il' );
+	}
+
+	public static function address_titles( array $addresses ): array {
+		if ( isset( $addresses['billing'] ) && ! isset( $addresses['shipping'] ) ) {
+			$addresses['billing'] = __( 'Adresse', 'bjornevatn-il' );
+		}
+		return $addresses;
+	}
+
+	public static function address_description( string $description ): string {
+		return wc_ship_to_billing_address_only() || ! wc_shipping_enabled() ? esc_html__( 'Adressen brukes automatisk når du handler.', 'bjornevatn-il' ) : $description;
+	}
+
+	public static function edit_address_title( string $title, string $type ): string {
+		return 'billing' === $type && ( wc_ship_to_billing_address_only() || ! wc_shipping_enabled() ) ? esc_html__( 'Rediger adresse', 'bjornevatn-il' ) : $title;
 	}
 
 	public static function no_cache(): void {
@@ -572,7 +608,8 @@ final class BIL_WP_Ticket_Account {
 		}
 		echo '<h2>' . esc_html__( 'Mine billetter', 'bjornevatn-il' ) . '</h2>';
 		if ( ! $entries ) {
-			echo '<p>' . esc_html__( 'Du har ingen billetter blant disse kjøpene.', 'bjornevatn-il' ) . '</p>';
+			echo '<div class="bil-account-empty"><p>' . esc_html( 1 === $page && (int) $orders->max_num_pages <= 1 ? __( 'Du har ingen billetter eller sesongkort ennå.', 'bjornevatn-il' ) : __( 'Du har ingen billetter blant disse kjøpene.', 'bjornevatn-il' ) ) . '</p>';
+			echo '<a class="button bil-account-buy" href="' . esc_url( home_url( '/billetter/' ) ) . '">' . esc_html__( 'Kjøp billetter', 'bjornevatn-il' ) . '</a></div>';
 		} else {
 			self::render_entries( $entries );
 		}

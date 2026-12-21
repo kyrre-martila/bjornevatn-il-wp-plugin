@@ -28,6 +28,7 @@ with ZipFile(archive) as package:
     assert 'bjornevatn-il-wp-plugin/includes/core/class-paid-season-orders.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-pdf.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-account.php' in names
+    assert 'bjornevatn-il-wp-plugin/includes/templates/account-dashboard.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-email.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-order-documents.php' in names
     assert 'bjornevatn-il-wp-plugin/runtime/vendor/setasign/tfpdf/font/helvetica.php' in names
