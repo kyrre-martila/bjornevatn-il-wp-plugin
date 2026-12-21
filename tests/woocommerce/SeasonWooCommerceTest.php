@@ -16,12 +16,13 @@ final class SeasonWooCommerceTest extends TestCase {
         self::assertSame(['billing' => 'Billing', 'shipping' => 'Shipping'], BIL_WP_Ticket_Account::address_titles(['billing' => 'Billing', 'shipping' => 'Shipping']));
         self::assertNotFalse(has_action('woocommerce_account_content', [BIL_WP_Ticket_Account::class, 'logout_link']));
         self::assertNotFalse(has_action('woocommerce_after_edit_account_form', [BIL_WP_Ticket_Account::class, 'profile_addresses']));
-        self::assertSame('native.php', BIL_WP_Ticket_Account::dashboard_template('native.php', 'myaccount/form-login.php'));
-        self::assertSame('native.php', BIL_WP_Ticket_Account::dashboard_template('native.php', 'myaccount/form-edit-account.php'));
+        self::assertSame('native.php', BIL_WP_Ticket_Account::account_template('native.php', 'myaccount/form-login.php'));
+        self::assertSame('native.php', BIL_WP_Ticket_Account::account_template('native.php', 'myaccount/form-edit-account.php'));
         $previous = get_current_user_id();
         wp_set_current_user(0);
         try {
-            self::assertSame('native.php', BIL_WP_Ticket_Account::dashboard_template('native.php', 'myaccount/dashboard.php'));
+            self::assertSame('native.php', BIL_WP_Ticket_Account::account_template('native.php', 'myaccount/dashboard.php'));
+            self::assertSame('native.php', BIL_WP_Ticket_Account::account_template('native.php', 'myaccount/orders.php', ['has_orders' => false]));
         } finally {
             wp_set_current_user($previous);
         }
@@ -64,17 +65,49 @@ final class SeasonWooCommerceTest extends TestCase {
             $logout = ob_get_clean();
             self::assertStringContainsString(esc_url(wc_get_account_endpoint_url('customer-logout')), $logout);
             self::assertStringContainsString(wp_create_nonce('customer-logout'), $logout);
+            $orders = wc_get_template_html('myaccount/orders.php', ['has_orders' => false]);
+            self::assertStringContainsString('<h2>Mine kjøp</h2>', $orders);
+            self::assertStringContainsString('class="bil-account-empty"', $orders);
+            self::assertStringContainsString('Du har ingen kjøp ennå.', $orders);
+            self::assertStringContainsString('Gå til nettbutikken', $orders);
+            self::assertStringContainsString(esc_url(wc_get_page_permalink('shop')), $orders);
+            self::assertSame('native.php', BIL_WP_Ticket_Account::account_template('native.php', 'myaccount/orders.php', ['has_orders' => true]));
+
             global $wp;
             $previous_query_vars = $wp->query_vars;
+            $previous_post = $_POST;
+            $previous_shipping = get_option('woocommerce_ship_to_countries');
+            update_option('woocommerce_ship_to_countries', 'disabled');
             add_filter('woocommerce_is_account_page', '__return_true');
             try {
-                $wp->query_vars[WC()->query->get_query_vars()['orders']] = '';
-                self::assertSame('Du har ingen kjøp ennå.', __('No order has been made yet.', 'woocommerce'));
-                self::assertSame('Gå til nettbutikken', __('Browse products', 'woocommerce'));
+                $wp->query_vars[WC()->query->get_query_vars()['edit-account']] = '';
+                $_POST = [];
+                $profile = wc_get_template_html('myaccount/form-edit-account.php', ['user' => wp_get_current_user()]);
+                self::assertStringContainsString('<h2>Min profil</h2>', $profile);
+                self::assertStringContainsString('<details class="bil-account-password"><summary>Endre passord</summary>', $profile);
+                self::assertStringContainsString('name="account_display_name"', $profile);
+                $panel_start = strpos($profile, '<details class="bil-account-password"');
+                $panel_end = strpos($profile, '</details>', $panel_start);
+                self::assertIsInt($panel_end);
+                $panel = substr($profile, $panel_start, $panel_end - $panel_start);
+                self::assertStringContainsString('name="password_current"', $panel);
+                self::assertStringContainsString('name="password_1"', $panel);
+                self::assertStringContainsString('name="password_2"', $panel);
+                self::assertStringContainsString('Nåværende passord', $panel);
+                self::assertStringNotContainsString('name="save-account-details-nonce"', $panel);
+                self::assertStringContainsString('name="save-account-details-nonce"', substr($profile, $panel_end));
+                self::assertStringContainsString('Du har ikke registrert en adresse ennå.', $profile);
+                self::assertStringContainsString('Legg til adresse', $profile);
+                self::assertTrue(strpos($profile, '<h2>Adresse</h2>') < strpos($profile, 'Adressen brukes automatisk'));
+                $_POST = ['save_account_details' => 'Save changes'];
+                $submitted = wc_get_template_html('myaccount/form-edit-account.php', ['user' => wp_get_current_user()]);
+                self::assertStringContainsString('<details class="bil-account-password" open>', $submitted);
                 $wp->query_vars = [];
-                self::assertSame('original', BIL_WP_Ticket_Account::purchase_text('original', 'Browse products'));
+                self::assertSame('original', BIL_WP_Ticket_Account::account_text('original', 'Add %s'));
             } finally {
+                $_POST = $previous_post;
                 $wp->query_vars = $previous_query_vars;
+                update_option('woocommerce_ship_to_countries', $previous_shipping);
                 remove_filter('woocommerce_is_account_page', '__return_true');
             }
             self::assertTrue($product->is_purchasable());
