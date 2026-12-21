@@ -36,7 +36,7 @@ final class BIL_WP_Ticket_PDF {
 		if ( $is_match && null === $source ) {
 			return self::error( 'bil_pdf_match_invalid' );
 		}
-		$names      = BIL_WP_Ticket_Sale::normalize_holders( 1, array( $row['holder_name'] ) );
+		$names = BIL_WP_Ticket_Sale::normalize_holders( 1, array( $row['holder_name'] ) );
 		if ( null === $credential || null === $number || null === $names || ! preg_match( '/^[A-Za-z0-9_-]{43}$/D', $credential ) ) {
 			return self::error( 'bil_pdf_ticket_invalid' );
 		}

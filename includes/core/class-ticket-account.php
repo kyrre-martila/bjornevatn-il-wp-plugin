@@ -565,8 +565,8 @@ final class BIL_WP_Ticket_Account {
 		);
 		foreach ( $entries as $entry ) {
 			$ticket = $entry['ticket'];
-			/* translators: %d: season year. */
 			$source = 'match' === $ticket['ticket_type'] ? BIL_WP_Match_Sales::source( (int) $ticket['match_id'] ) : null;
+			/* translators: %d: season year. */
 			$title  = 'match' === $ticket['ticket_type'] ? ( null === $source ? __( 'Kampbillett', 'bjornevatn-il' ) : $source['home'] . ' – ' . $source['away'] ) : sprintf( __( 'Sesongkort %d', 'bjornevatn-il' ), (int) $ticket['season_year'] );
 			echo '<article class="bil-account-ticket"><h3>' . esc_html( $title ) . '</h3>';
 			echo '<p>' . esc_html( $ticket['holder_name'] ) . '<br>' . esc_html( $entry['number'] ) . '<br>' . esc_html( $labels[ $entry['status'] ] ) . '</p>';

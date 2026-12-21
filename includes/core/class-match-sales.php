@@ -41,7 +41,7 @@ final class BIL_WP_Match_Sales {
 			)
 		);
 		add_action( 'pre_get_posts', array( self::class, 'active_query' ) );
-		add_filter( 'get_post_metadata', array( self::class, 'public_sale_meta' ), 10, 4 );
+		add_filter( 'get_post_metadata', array( self::class, 'public_sale_meta' ), 10, 3 );
 		add_action( 'add_meta_boxes_bil_match', array( self::class, 'source_box' ) );
 		add_action( 'admin_footer-post.php', array( self::class, 'source_form' ) );
 		add_action( 'admin_post_bil_create_match_sale', array( self::class, 'create_handler' ) );
@@ -274,24 +274,27 @@ final class BIL_WP_Match_Sales {
 		if ( ! function_exists( 'wc_get_product' ) || ! BIL_WP_Installer::ready() ) {
 			return;
 		}
-		$product = wc_get_product( BIL_WP_Ticket_Sale::match_product_id() );
+		$product_id = BIL_WP_Ticket_Sale::match_product_id();
+		$product    = $product_id > 0 ? wc_get_product( $product_id ) : false;
 		if ( ! $product instanceof WC_Product || ! $product->is_purchasable() || ! $product->is_in_stock() ) {
 			return;
 		}
 		// Query only future canonical kickoffs; the final eligibility check uses the same sale window as checkout.
 		global $wpdb;
-		$ids = $wpdb->get_col( $wpdb->prepare(
-			'SELECT DISTINCT sale.ID FROM %i sale INNER JOIN %i source ON source.ID = sale.post_parent INNER JOIN %i kickoff ON kickoff.post_id = source.ID AND kickoff.meta_key = %s WHERE sale.post_type = %s AND sale.post_status = %s AND source.post_type = %s AND source.post_status = %s AND CAST(kickoff.meta_value AS UNSIGNED) > %d ORDER BY sale.ID DESC LIMIT 500',
-			$wpdb->posts,
-			$wpdb->posts,
-			$wpdb->postmeta,
-			'bil_match_start',
-			self::TYPE,
-			'publish',
-			'bil_match',
-			'publish',
-			time()
-		) );
+		$ids    = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT DISTINCT sale.ID FROM %i sale INNER JOIN %i source ON source.ID = sale.post_parent INNER JOIN %i kickoff ON kickoff.post_id = source.ID AND kickoff.meta_key = %s WHERE sale.post_type = %s AND sale.post_status = %s AND source.post_type = %s AND source.post_status = %s AND CAST(kickoff.meta_value AS UNSIGNED) > %d ORDER BY sale.ID DESC LIMIT 500',
+				$wpdb->posts,
+				$wpdb->posts,
+				$wpdb->postmeta,
+				'bil_match_start',
+				self::TYPE,
+				'publish',
+				'bil_match',
+				'publish',
+				time()
+			)
+		);
 		$active = array();
 		foreach ( $ids as $id ) {
 			$match = self::active_match( (int) $id );
@@ -309,7 +312,7 @@ final class BIL_WP_Match_Sales {
 	}
 
 	/** Read-only public projection; source fields are never copied into the sale record. */
-	public static function public_sale_meta( $value, int $id, string $key, bool $single ) {
+	public static function public_sale_meta( $value, int $id, string $key ) {
 		if ( null !== $value || ( '' !== $key && ! str_starts_with( $key, 'bil_match_' ) && 'bil_ticket_purchase_url' !== $key ) || self::TYPE !== get_post_type( $id ) ) {
 			return $value;
 		}
@@ -322,7 +325,8 @@ final class BIL_WP_Match_Sales {
 		foreach ( $source as $field => $item ) {
 			$data[ 'bil_match_' . $field ] = array( $item );
 		}
-		$product = function_exists( 'wc_get_product' ) ? wc_get_product( BIL_WP_Ticket_Sale::match_product_id() ) : false;
+		$product_id = BIL_WP_Ticket_Sale::match_product_id();
+		$product    = $product_id > 0 && function_exists( 'wc_get_product' ) ? wc_get_product( $product_id ) : false;
 		if ( $product instanceof WC_Product && $product->is_purchasable() && $product->is_in_stock() ) {
 			$data['bil_ticket_purchase_url'] = array( add_query_arg( 'bil_match', $id, $product->get_permalink() ) );
 		}

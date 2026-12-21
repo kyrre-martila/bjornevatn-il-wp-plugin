@@ -81,14 +81,14 @@ final class BIL_WP_Admin {
 		echo '<p><strong>' . esc_html__( 'Sesonger innenfor salgsperioden:', 'bjornevatn-il' ) . '</strong> ' . esc_html( $active ? implode( ', ', $active ) : __( 'Ingen – nye sesongkort kommer snart!', 'bjornevatn-il' ) ) . '</p>';
 	}
 
-	private static function season_product_field( bool $match ): void {
+	private static function season_product_field( bool $is_match ): void {
 		if ( ! function_exists( 'wc_get_products' ) ) {
 			echo '<p>' . esc_html__( 'Installer WooCommerce for å velge sesongkortprodukt.', 'bjornevatn-il' ) . '</p>';
 			return;
 		}
-		$current  = $match ? BIL_WP_Ticket_Sale::match_product_id() : BIL_WP_Ticket_Sale::season_product_id();
-		$field    = $match ? 'match_product_id' : 'season_product_id';
-		$label    = $match ? __( 'Kampbillettprodukt', 'bjornevatn-il' ) : __( 'Sesongkortprodukt', 'bjornevatn-il' );
+		$current  = $is_match ? BIL_WP_Ticket_Sale::match_product_id() : BIL_WP_Ticket_Sale::season_product_id();
+		$field    = $is_match ? 'match_product_id' : 'season_product_id';
+		$label    = $is_match ? __( 'Kampbillettprodukt', 'bjornevatn-il' ) : __( 'Sesongkortprodukt', 'bjornevatn-il' );
 		$products = wc_get_products(
 			array(
 				'type'    => 'simple',
