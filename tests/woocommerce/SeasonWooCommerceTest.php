@@ -9,9 +9,12 @@ final class SeasonWooCommerceTest extends TestCase {
         ];
         self::assertSame([
             'dashboard' => 'Mine billetter', 'orders' => 'Mine kjøp',
-            'edit-account' => 'Min profil', 'customer-logout' => 'Log out',
+            'edit-account' => 'Min profil',
         ], BIL_WP_Ticket_Account::menu_items($items));
         self::assertSame('Addresses', BIL_WP_Ticket_Account::menu_items(['edit-address' => 'Addresses'])['edit-address']);
+        self::assertSame(['billing' => 'Adresse'], BIL_WP_Ticket_Account::address_titles(['billing' => 'Billing address']));
+        self::assertSame(['billing' => 'Billing', 'shipping' => 'Shipping'], BIL_WP_Ticket_Account::address_titles(['billing' => 'Billing', 'shipping' => 'Shipping']));
+        self::assertNotFalse(has_action('woocommerce_account_content', [BIL_WP_Ticket_Account::class, 'logout_link']));
         self::assertNotFalse(has_action('woocommerce_after_edit_account_form', [BIL_WP_Ticket_Account::class, 'profile_addresses']));
         self::assertSame('native.php', BIL_WP_Ticket_Account::dashboard_template('native.php', 'myaccount/form-login.php'));
         self::assertSame('native.php', BIL_WP_Ticket_Account::dashboard_template('native.php', 'myaccount/form-edit-account.php'));
@@ -51,6 +54,29 @@ final class SeasonWooCommerceTest extends TestCase {
         self::assertNotFalse(has_action('woocommerce_payment_complete', [BIL_WP_Paid_Season_Orders::class, 'payment_complete']));
         self::assertNotFalse(has_action('woocommerce_account_bil-tickets_endpoint', [BIL_WP_Ticket_Account::class, 'render']));
         try {
+            $empty = wc_get_template_html('myaccount/dashboard.php', ['current_user' => wp_get_current_user()]);
+            self::assertStringContainsString('Du har ingen billetter eller sesongkort ennå.', $empty);
+            self::assertStringContainsString('Kjøp billetter', $empty);
+            self::assertStringContainsString(esc_url(home_url('/billetter/')), $empty);
+            self::assertStringNotContainsString('name="ticket_id"', $empty);
+            ob_start();
+            BIL_WP_Ticket_Account::logout_link();
+            $logout = ob_get_clean();
+            self::assertStringContainsString(esc_url(wc_get_account_endpoint_url('customer-logout')), $logout);
+            self::assertStringContainsString(wp_create_nonce('customer-logout'), $logout);
+            global $wp;
+            $previous_query_vars = $wp->query_vars;
+            add_filter('woocommerce_is_account_page', '__return_true');
+            try {
+                $wp->query_vars[WC()->query->get_query_vars()['orders']] = '';
+                self::assertSame('Du har ingen kjøp ennå.', __('No order has been made yet.', 'woocommerce'));
+                self::assertSame('Gå til nettbutikken', __('Browse products', 'woocommerce'));
+                $wp->query_vars = [];
+                self::assertSame('original', BIL_WP_Ticket_Account::purchase_text('original', 'Browse products'));
+            } finally {
+                $wp->query_vars = $previous_query_vars;
+                remove_filter('woocommerce_is_account_page', '__return_true');
+            }
             self::assertTrue($product->is_purchasable());
             $this->assert_ticket_display_totals($product);
             $data = ['title' => $product->get_name()];
