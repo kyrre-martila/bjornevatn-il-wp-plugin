@@ -221,8 +221,9 @@ final class BIL_WP_Ticket_PDF {
 			$left_width = $next_width;
 			--$remaining;
 		}
-		self::draw_text( $document, $left, 12, $baseline - 4, 18, 96, false, $white, 8 );
-		self::draw_text( $document, implode( ' ', $words ), 12, $baseline + 4, 18, 96, false, $white, 8 );
+		// Seven millimetres between baselines leaves room for ascenders and descenders.
+		self::draw_text( $document, $left, 12, $baseline - 3, 16, 96, false, $white, 8 );
+		self::draw_text( $document, implode( ' ', $words ), 12, $baseline + 4, 16, 96, false, $white, 8 );
 	}
 
 	/** Draw a standards-encoded vector QR, including a four-module quiet zone. */
