@@ -66,7 +66,8 @@ final class BIL_WP_Admin {
 	private static function season_fields(): void {
 		$settings = get_option( 'bil_settings', array() );
 		echo '<h2>' . esc_html__( 'Sesongkort', 'bjornevatn-il' ) . '</h2>';
-		self::season_product_field();
+		self::season_product_field( false );
+		self::season_product_field( true );
 		$fields = array(
 			'season_sale_end'        => __( 'Siste salgsdato for årets sesongkort', 'bjornevatn-il' ),
 			'next_season_sale_start' => __( 'Salgsstart for neste års sesongkort', 'bjornevatn-il' ),
@@ -80,12 +81,14 @@ final class BIL_WP_Admin {
 		echo '<p><strong>' . esc_html__( 'Sesonger innenfor salgsperioden:', 'bjornevatn-il' ) . '</strong> ' . esc_html( $active ? implode( ', ', $active ) : __( 'Ingen – nye sesongkort kommer snart!', 'bjornevatn-il' ) ) . '</p>';
 	}
 
-	private static function season_product_field(): void {
+	private static function season_product_field( bool $is_match ): void {
 		if ( ! function_exists( 'wc_get_products' ) ) {
 			echo '<p>' . esc_html__( 'Installer WooCommerce for å velge sesongkortprodukt.', 'bjornevatn-il' ) . '</p>';
 			return;
 		}
-		$current  = BIL_WP_Ticket_Sale::season_product_id();
+		$current  = $is_match ? BIL_WP_Ticket_Sale::match_product_id() : BIL_WP_Ticket_Sale::season_product_id();
+		$field    = $is_match ? 'match_product_id' : 'season_product_id';
+		$label    = $is_match ? __( 'Kampbillettprodukt', 'bjornevatn-il' ) : __( 'Sesongkortprodukt', 'bjornevatn-il' );
 		$products = wc_get_products(
 			array(
 				'type'    => 'simple',
@@ -103,7 +106,7 @@ final class BIL_WP_Admin {
 			$product             = wc_get_product( $current );
 			$options[ $current ] = $product instanceof WC_Product ? $product->get_name() : __( 'Tidligere valgt produkt er ikke tilgjengelig', 'bjornevatn-il' );
 		}
-		echo '<p><label for="bil-season-product" style="display:block">' . esc_html__( 'Sesongkortprodukt', 'bjornevatn-il' ) . '</label> <select id="bil-season-product" name="season_product_id" style="width:100%;max-width:28rem">';
+		echo '<p><label for="' . esc_attr( $field ) . '" style="display:block">' . esc_html( $label ) . '</label> <select id="' . esc_attr( $field ) . '" name="' . esc_attr( $field ) . '" style="width:100%;max-width:28rem">';
 		echo '<option value="0">' . esc_html__( 'Ikke valgt', 'bjornevatn-il' ) . '</option>';
 		foreach ( $options as $id => $name ) {
 			echo '<option value="' . esc_attr( (string) $id ) . '"' . selected( $current, $id, false ) . '>' . esc_html( $name . ' (#' . $id . ')' ) . '</option>';
@@ -189,13 +192,21 @@ final class BIL_WP_Admin {
 			}
 			$settings[ $key ] = $value;
 		}
-		if ( isset( $_POST['season_product_id'] ) ) {
-			$raw_id = is_string( $_POST['season_product_id'] ) ? sanitize_text_field( wp_unslash( $_POST['season_product_id'] ) ) : '';
+		foreach ( array( 'season_product_id', 'match_product_id' ) as $field ) {
+			if ( ! isset( $_POST[ $field ] ) ) {
+				continue;
+			}
+			$raw_id = is_string( $_POST[ $field ] ) ? sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) : '';
 			$id     = filter_var( $raw_id, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
 			if ( false === $id || ( $id > 0 && ! BIL_WP_Ticket_Sale::is_season_product_candidate( $id ) ) ) {
 				wp_die( esc_html__( 'Velg et gyldig enkelt WooCommerce-produkt.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 			}
-			$settings['season_product_id'] = $id;
+			$settings[ $field ] = $id;
+		}
+		$season_id = $settings['season_product_id'] ?? BIL_WP_Ticket_Sale::season_product_id();
+		$match_id  = $settings['match_product_id'] ?? BIL_WP_Ticket_Sale::match_product_id();
+		if ( $match_id > 0 && $match_id === $season_id ) {
+			wp_die( esc_html__( 'Velg forskjellige produkter for sesongkort og kampbilletter.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
 		self::finish( BIL_WP_Installer::save_settings( $settings ), 'bil' );
 	}

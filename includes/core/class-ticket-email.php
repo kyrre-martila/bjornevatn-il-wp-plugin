@@ -148,8 +148,8 @@ final class BIL_WP_Ticket_Email {
 		}
 		foreach ( $order->get_items( 'line_item' ) as $item ) {
 			$snapshot = $item->get_meta( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, true, 'edit' );
-			if ( is_array( $snapshot ) && 'season' === ( $snapshot['ticket_type'] ?? null ) ) {
-				$text = __( 'Sesongkort leveres som PDF etter bekreftet betaling. Du finner også kortene på Min konto.', 'bjornevatn-il' );
+			if ( is_array( $snapshot ) && in_array( $snapshot['ticket_type'] ?? null, array( 'season', 'match' ), true ) ) {
+				$text = __( 'Billetter leveres som PDF etter bekreftet betaling. Du finner dem også på Min konto.', 'bjornevatn-il' );
 				$url  = wc_get_account_endpoint_url( 'bil-tickets' );
 				if ( $plain_text ) {
 					echo "\n" . esc_html( $text ) . ' ' . esc_url( $url ) . "\n";
@@ -172,7 +172,7 @@ final class BIL_WP_Ticket_Email {
 				continue;
 			}
 			$snapshot = $item->get_meta( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, true, 'edit' );
-			if ( ! is_array( $snapshot ) || 'season' !== ( $snapshot['ticket_type'] ?? null ) ||
+			if ( ! is_array( $snapshot ) || ! in_array( $snapshot['ticket_type'] ?? null, array( 'season', 'match' ), true ) ||
 				! is_int( $snapshot['quantity'] ?? null ) || $snapshot['quantity'] < 1 || $snapshot['quantity'] > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
 				return null;
 			}
@@ -182,7 +182,7 @@ final class BIL_WP_Ticket_Email {
 			return null;
 		}
 		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, order_id, order_item_id, holder_index, holder_name, season_year, valid_until, state FROM %i WHERE order_id = %d AND ticket_type = %s ORDER BY id LIMIT %d', BIL_WP_Entitlements::table(), $order->get_id(), 'season', BIL_WP_Ticket_Sale::MAX_HOLDERS + 1 ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, order_id, order_item_id, holder_index, holder_name, ticket_type, match_id, season_year, valid_until, state FROM %i WHERE order_id = %d ORDER BY id LIMIT %d', BIL_WP_Entitlements::table(), $order->get_id(), BIL_WP_Ticket_Sale::MAX_HOLDERS + 1 ), ARRAY_A );
 		if ( ! is_array( $rows ) || '' !== $wpdb->last_error || count( $rows ) !== $expected ) {
 			return null;
 		}
@@ -230,8 +230,8 @@ final class BIL_WP_Ticket_Email {
 			$directory = $candidate;
 			foreach ( $rows as $ticket ) {
 				$id     = (int) $ticket['id'];
-				$number = BIL_WP_Issuance::season_number( (int) $ticket['season_year'], $id );
-				$pdf    = BIL_WP_Ticket_PDF::render_season_for_entitlement( $id );
+				$number = BIL_WP_Issuance::ticket_number( $ticket );
+				$pdf    = BIL_WP_Ticket_PDF::render_for_entitlement( $id );
 				if ( null === $number || is_wp_error( $pdf ) ) {
 					self::failed( $order, $attempt );
 					return null;

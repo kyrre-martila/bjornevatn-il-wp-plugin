@@ -17,6 +17,29 @@ final class BIL_WP_Ticket_Sale {
 		return is_int( $id ) && $id > 0 ? $id : 0;
 	}
 
+	/** Explicit product association; a draft product remains unavailable. */
+	public static function match_product_id(): int {
+		$settings = get_option( 'bil_settings', array() );
+		$id       = $settings['match_product_id'] ?? 0;
+		return is_int( $id ) && $id > 0 && $id !== self::season_product_id() ? $id : 0;
+	}
+
+	public static function match_snapshot( int $sale_id, int $quantity, $names, ?int $now = null ): ?array {
+		$holders = self::normalize_holders( $quantity, $names );
+		$match   = BIL_WP_Match_Sales::active_match( $sale_id, $now );
+		if ( null === $holders || null === $match ) {
+			return null;
+		}
+		return array(
+			'ticket_type' => 'match',
+			'quantity'    => $quantity,
+			'holders'     => $holders,
+			'match_id'    => $match,
+			'season_year' => null,
+			'valid_until' => null,
+		);
+	}
+
 	/** Require an existing simple WooCommerce product when choosing a product. */
 	public static function is_season_product_candidate( int $id ): bool {
 		if ( $id <= 0 || ! function_exists( 'wc_get_product' ) ) {

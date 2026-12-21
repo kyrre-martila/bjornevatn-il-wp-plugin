@@ -77,6 +77,89 @@ final class SeasonWooCommerceTest extends TestCase {
         }
     }
 
+    public function test_match_bound_purchase_and_download(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        // The test bootstrap loads WordPress before registering the plugin's init hooks.
+        BIL_WP_Football::register();
+        BIL_WP_Match_Sales::register();
+        self::assertTrue(post_type_exists('bil_match'));
+        self::assertTrue(post_type_exists('bil_ticket_match'));
+        self::assertNotFalse(has_action('pre_get_posts', [BIL_WP_Match_Sales::class, 'active_query']));
+        $owner = wp_create_user('bil_match_owner', wp_generate_password(), 'match-owner@example.test');
+        self::assertIsInt($owner);
+        $match = wp_insert_post(['post_type' => 'bil_match', 'post_status' => 'publish', 'post_title' => 'Synthetic home match']);
+        self::assertGreaterThan(0, $match);
+        update_post_meta($match, 'bil_match_home', 'Bjørnevatn');
+        update_post_meta($match, 'bil_match_away', 'Synthetic visitor');
+        $kickoff = time() + 3600;
+        update_post_meta($match, 'bil_match_start', $kickoff);
+        $sale = wp_insert_post(['post_type' => 'bil_ticket_match', 'post_status' => 'publish', 'post_title' => 'Synthetic sale', 'post_parent' => $match]);
+        self::assertGreaterThan(0, $sale);
+        $product = new WC_Product_Simple();
+        $product->set_name('Synthetic match ticket');
+        $product->set_status('publish');
+        $product->set_regular_price('100');
+        $product->set_virtual(true);
+        $product->set_catalog_visibility('hidden');
+        $product->save();
+        update_option('bil_settings', ['match_product_id' => $product->get_id(), 'match_sale_days' => 5]);
+        wp_set_current_user($owner);
+        WC()->initialize_session();
+        WC()->initialize_cart();
+        try {
+            self::assertTrue($product->is_purchasable());
+            self::assertTrue($product->is_in_stock());
+            self::assertSame($match, BIL_WP_Match_Sales::active_match($sale));
+            $query = new WP_Query([
+                'post_type' => 'bil_ticket_match', 'post_status' => 'publish',
+                'bil_active_ticket_sales' => true, 'post__in' => [0], 'fields' => 'ids',
+            ]);
+            self::assertContains($sale, $query->posts);
+            self::assertSame('Bjørnevatn', get_post_meta($sale, 'bil_match_home', true));
+            self::assertStringContainsString('bil_match=' . $sale, get_post_meta($sale, 'bil_ticket_purchase_url', true));
+            self::assertNull(BIL_WP_Match_Sales::active_match($sale, $kickoff));
+            self::assertNull(BIL_WP_Ticket_Sale::match_snapshot($match, 1, ['Test Person']));
+            $_POST = ['bil_holders' => ['Test Person']];
+            self::assertFalse(apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 1));
+            wc_clear_notices();
+            $_POST['bil_match'] = (string) $sale;
+            self::assertFalse(apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 2));
+            wc_clear_notices();
+            $_POST['bil_holders'] = ['Test Person', 'Test Person'];
+            self::assertTrue(apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 2));
+            self::assertIsString(WC()->cart->add_to_cart($product->get_id(), 2));
+            update_post_meta($match, 'bil_match_start', time() + 10 * DAY_IN_SECONDS);
+            BIL_WP_Season_Checkout::validate_cart();
+            self::assertGreaterThan(0, wc_notice_count('error'));
+            wc_clear_notices();
+            update_post_meta($match, 'bil_match_start', $kickoff);
+            $order = wc_create_order(['customer_id' => $owner]);
+            self::assertInstanceOf(WC_Order::class, $order);
+            WC()->checkout()->create_order_line_items($order, WC()->cart);
+            $order->calculate_totals();
+            $order->save();
+            $item = array_values($order->get_items())[0];
+            $snapshot = $item->get_meta(BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, true, 'edit');
+            self::assertSame('match', $snapshot['ticket_type']);
+            self::assertSame($match, $snapshot['match_id']);
+            self::assertTrue(is_wp_error(BIL_WP_Paid_Season_Orders::fulfill($order->get_id())));
+            self::assertTrue($order->payment_complete('synthetic-match-payment'));
+            $ids = BIL_WP_Paid_Season_Orders::fulfill($order->get_id());
+            self::assertIsArray($ids);
+            self::assertCount(2, array_unique($ids));
+            self::assertSame($ids, BIL_WP_Paid_Season_Orders::fulfill($order->get_id()));
+            $download = BIL_WP_Ticket_Account::prepare_download((int) $ids[0]);
+            self::assertIsArray($download);
+            self::assertStringStartsWith('%PDF-', $download['pdf']);
+            wp_set_current_user(0);
+            self::assertTrue(is_wp_error(BIL_WP_Ticket_Account::prepare_download((int) $ids[0])));
+        } finally {
+            $_POST = [];
+            WC()->cart->empty_cart();
+            wp_set_current_user(0);
+        }
+    }
+
     public function test_cod_manual_completion_attaches_to_native_email_once(): void {
         $this->assert_native_ticket_delivery(true);
     }
@@ -85,11 +168,15 @@ final class SeasonWooCommerceTest extends TestCase {
         $this->assert_native_ticket_delivery(false);
     }
 
-    private function assert_native_ticket_delivery(bool $cod): void {
+    public function test_match_ticket_attaches_to_native_email_once(): void {
+        $this->assert_native_ticket_delivery(false, true);
+    }
+
+    private function assert_native_ticket_delivery(bool $cod, bool $matchTicket = false): void {
         global $wpdb;
-        $address = $cod ? 'cod-owner@example.test' : 'paid-owner@example.test';
+        $address = $matchTicket ? 'match-mail-owner@example.test' : ($cod ? 'cod-owner@example.test' : 'paid-owner@example.test');
         self::assertTrue(BIL_WP_Installer::install());
-        $owner = wp_create_user($cod ? 'bil_cod_ticket_owner' : 'bil_paid_ticket_owner', wp_generate_password(), $address);
+        $owner = wp_create_user($matchTicket ? 'bil_match_mail_owner' : ($cod ? 'bil_cod_ticket_owner' : 'bil_paid_ticket_owner'), wp_generate_password(), $address);
         self::assertIsInt($owner);
         $product = new WC_Product_Simple();
         $product->set_name('Synthetic COD season ticket');
@@ -106,13 +193,20 @@ final class SeasonWooCommerceTest extends TestCase {
         $item->set_subtotal('100');
         $item->set_total('100');
         $year = (int) current_datetime()->format('Y') + 1;
+        $matchId = null;
+        if ($matchTicket) {
+            $matchId = wp_insert_post(['post_type' => 'bil_match', 'post_status' => 'publish', 'post_title' => 'Synthetic email match']);
+            update_post_meta($matchId, 'bil_match_home', 'Bjørnevatn');
+            update_post_meta($matchId, 'bil_match_away', 'Synthetic visitor');
+            update_post_meta($matchId, 'bil_match_start', time() + 3600);
+        }
         $item->add_meta_data(BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, [
-            'ticket_type' => 'season',
+            'ticket_type' => $matchTicket ? 'match' : 'season',
             'quantity' => 1,
             'holders' => ['Test Person'],
-            'match_id' => null,
-            'season_year' => $year,
-            'valid_until' => $year . '-12-31',
+            'match_id' => $matchId,
+            'season_year' => $matchTicket ? null : $year,
+            'valid_until' => $matchTicket ? null : $year . '-12-31',
         ], true);
         $order->add_item($item);
         $goods = new WC_Product_Simple();

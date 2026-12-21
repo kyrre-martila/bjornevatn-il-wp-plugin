@@ -8,7 +8,7 @@ final class BIL_WP_Ticket_PDF {
 	private const FONT_FILE = 'bil-ticket-font.ttf';
 
 	private static function error( string $code ): WP_Error {
-		return new WP_Error( $code, __( 'Sesongkortet kunne ikke genereres.', 'bjornevatn-il' ) );
+		return new WP_Error( $code, __( 'Billetten kunne ikke genereres.', 'bjornevatn-il' ) );
 	}
 
 	/**
@@ -17,17 +17,26 @@ final class BIL_WP_Ticket_PDF {
 	 * @return string|WP_Error PDF bytes or a redacted error.
 	 */
 	public static function render_season_for_entitlement( int $id ) {
+		return self::render_for_entitlement( $id, 'season' );
+	}
+
+	public static function render_for_entitlement( int $id, ?string $type = null ) {
 		if ( $id <= 0 || ! BIL_WP_Installer::ready() ) {
 			return self::error( 'bil_pdf_ticket_invalid' );
 		}
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT holder_name, season_year FROM %i WHERE id = %d AND ticket_type = %s AND state = %s', BIL_WP_Entitlements::table(), $id, 'season', 'active' ), ARRAY_A );
-		if ( ! is_array( $row ) ) {
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, holder_name, ticket_type, match_id, season_year FROM %i WHERE id = %d AND state = %s', BIL_WP_Entitlements::table(), $id, 'active' ), ARRAY_A );
+		if ( ! is_array( $row ) || ! in_array( $row['ticket_type'], array( 'season', 'match' ), true ) || ( null !== $type && $type !== $row['ticket_type'] ) ) {
 			return self::error( 'bil_pdf_ticket_invalid' );
 		}
 		$credential = BIL_WP_Issuance::credential_for( $id );
-		$number     = BIL_WP_Issuance::season_number( (int) $row['season_year'], $id );
-		$names      = BIL_WP_Ticket_Sale::normalize_holders( 1, array( $row['holder_name'] ) );
+		$number     = BIL_WP_Issuance::ticket_number( $row );
+		$is_match   = 'match' === $row['ticket_type'];
+		$source     = $is_match ? BIL_WP_Match_Sales::source( (int) $row['match_id'] ) : null;
+		if ( $is_match && null === $source ) {
+			return self::error( 'bil_pdf_match_invalid' );
+		}
+		$names = BIL_WP_Ticket_Sale::normalize_holders( 1, array( $row['holder_name'] ) );
 		if ( null === $credential || null === $number || null === $names || ! preg_match( '/^[A-Za-z0-9_-]{43}$/D', $credential ) ) {
 			return self::error( 'bil_pdf_ticket_invalid' );
 		}
@@ -37,7 +46,7 @@ final class BIL_WP_Ticket_PDF {
 			if ( ! self::load_runtime() ) {
 				return self::error( 'bil_pdf_runtime_missing' );
 			}
-			$background = BIL_WP_DIR . 'assets/tickets/seasonticket_bg.png';
+			$background = BIL_WP_DIR . 'assets/tickets/' . ( $is_match ? 'ticket_bg.png' : 'seasonticket_bg.png' );
 			if ( ! is_readable( $background ) ) {
 				return self::error( 'bil_pdf_background_missing' );
 			}
@@ -82,7 +91,16 @@ final class BIL_WP_Ticket_PDF {
 			}
 			// Same approved coordinates in native millimetres, no HTML or CSS renderer.
 			$document->Image( $background, 0, 0, 175, 100, 'PNG' );
-			self::draw_text( $document, (string) $row['season_year'], 39, 64.7, 42, 45, true );
+			if ( $is_match ) {
+				if ( ! $document->supports_text( $source['home'] . $source['away'] ) ) {
+					return self::error( 'bil_pdf_font_character' );
+				}
+				self::draw_text( $document, $source['home'], 12, 53, 23, 96, false );
+				self::draw_text( $document, $source['away'], 12, 65, 23, 96, false );
+				self::draw_text( $document, wp_date( 'd.m.Y H:i', $source['start'] ), 12, 75, 16, 96, false );
+			} else {
+				self::draw_text( $document, (string) $row['season_year'], 39, 64.7, 42, 45, true );
+			}
 			self::draw_text( $document, $names[0], 12, 87, 26, 96, false );
 			self::draw_qr( $document, $credential );
 			self::draw_text( $document, $number, 143.5, 72, 15, 43, true );

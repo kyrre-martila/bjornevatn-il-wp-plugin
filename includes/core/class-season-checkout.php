@@ -23,16 +23,29 @@ final class BIL_WP_Season_Checkout {
 	}
 
 	private static function is_target( int $id ): bool {
-		return $id > 0 && $id === BIL_WP_Ticket_Sale::season_product_id();
+		return $id > 0 && in_array( $id, array( BIL_WP_Ticket_Sale::season_product_id(), BIL_WP_Ticket_Sale::match_product_id() ), true );
+	}
+
+	private static function is_match( int $id ): bool {
+		return $id > 0 && $id === BIL_WP_Ticket_Sale::match_product_id();
+	}
+
+	private static function request_sale_id( array $input ): int {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Strict positive integer.
+		$id = filter_var( wp_unslash( $input['bil_match'] ?? '' ), FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+		return false === $id ? 0 : $id;
 	}
 
 	public static function purchasable( bool $allowed, WC_Product $product ): bool {
-		return $allowed && ( ! self::is_target( $product->get_id() ) || ( $product->is_type( 'simple' ) && $product->is_virtual() && BIL_WP_Ticket_Sale::season_selection()['in_window'] ) );
+		return $allowed && ( ! self::is_target( $product->get_id() ) || ( $product->is_type( 'simple' ) && $product->is_virtual() && ( self::is_match( $product->get_id() ) ? 'publish' === $product->get_status() && 'hidden' === $product->get_catalog_visibility() : BIL_WP_Ticket_Sale::season_selection()['in_window'] ) ) );
 	}
 
 	public static function loop_link( string $html, WC_Product $product ): string {
 		if ( ! self::is_target( $product->get_id() ) ) {
 			return $html;
+		}
+		if ( self::is_match( $product->get_id() ) ) {
+			return '';
 		}
 		return sprintf( '<a class="button" href="%s">%s</a>', esc_url( $product->get_permalink() ), esc_html( $product->is_purchasable() ? __( 'Velg sesongkort', 'bjornevatn-il' ) : __( 'Se sesongkort', 'bjornevatn-il' ) ) );
 	}
@@ -54,7 +67,12 @@ final class BIL_WP_Season_Checkout {
 
 	public static function availability_message(): void {
 		global $product;
-		if ( $product instanceof WC_Product && self::is_target( $product->get_id() ) && ! BIL_WP_Ticket_Sale::season_selection()['in_window'] ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only product selection.
+		if ( $product instanceof WC_Product && self::is_match( $product->get_id() ) && null === BIL_WP_Match_Sales::active_match( self::request_sale_id( $_GET ) ) ) {
+			echo '<p>' . esc_html__( 'Velg en kamp med aktivt billettsalg i nettbutikken.', 'bjornevatn-il' ) . '</p>';
+			return;
+		}
+		if ( $product instanceof WC_Product && ! self::is_match( $product->get_id() ) && self::is_target( $product->get_id() ) && ! BIL_WP_Ticket_Sale::season_selection()['in_window'] ) {
 			echo '<p class="bil-season-unavailable">' . esc_html__( 'Sesongkort er ikke i salg akkurat nå. Følg med når neste salg åpner.', 'bjornevatn-il' ) . '</p>';
 		}
 	}
@@ -64,10 +82,21 @@ final class BIL_WP_Season_Checkout {
 		if ( ! $product instanceof WC_Product || ! self::is_target( $product->get_id() ) || ! $product->is_purchasable() ) {
 			return;
 		}
+		$is_match = self::is_match( $product->get_id() );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only product selection.
+		$sale_id = $is_match ? self::request_sale_id( $_GET ) : 0;
+		$match   = $is_match ? BIL_WP_Match_Sales::active_match( $sale_id ) : null;
+		$source  = null !== $match ? BIL_WP_Match_Sales::source( $match ) : null;
+		if ( $is_match && null === $source ) {
+			return;
+		}
 		$selection = BIL_WP_Ticket_Sale::season_selection();
 		?>
 		<div class="bil-season-fields">
-			<?php if ( $selection['show_picker'] ) : ?>
+			<?php if ( $is_match ) : ?>
+				<input type="hidden" name="bil_match" value="<?php echo esc_attr( (string) $sale_id ); ?>">
+				<p><?php echo esc_html( $source['home'] . ' – ' . $source['away'] . ' | ' . wp_date( 'd.m.Y H:i', $source['start'] ) ); ?></p>
+			<?php elseif ( $selection['show_picker'] ) : ?>
 				<fieldset class="bil-season-years">
 					<legend><?php esc_html_e( 'Velg sesong', 'bjornevatn-il' ); ?></legend>
 					<?php foreach ( $selection['years'] as $year ) : ?>
@@ -79,10 +108,10 @@ final class BIL_WP_Season_Checkout {
 				<p class="bil-season-year"><?php /* translators: %s: season year. */ printf( esc_html__( 'Sesongkort %s', 'bjornevatn-il' ), esc_html( (string) $selection['default_year'] ) ); ?></p>
 			<?php endif; ?>
 			<fieldset class="bil-season-holders">
-				<legend><?php esc_html_e( 'Kortinnehavere', 'bjornevatn-il' ); ?></legend>
+				<legend><?php echo esc_html( $is_match ? __( 'Billettinnehavere', 'bjornevatn-il' ) : __( 'Kortinnehavere', 'bjornevatn-il' ) ); ?></legend>
 				<?php for ( $slot = 1; $slot <= BIL_WP_Ticket_Sale::MAX_HOLDERS; ++$slot ) : ?>
 					<label>
-						<?php /* translators: %d: holder slot. */ printf( esc_html__( 'Fullt navn – kort %d', 'bjornevatn-il' ), (int) $slot ); ?>
+						<?php /* translators: %d: holder slot. */ printf( esc_html__( 'Fullt navn – %d', 'bjornevatn-il' ), (int) $slot ); ?>
 						<input type="text" name="bil_holders[]" maxlength="<?php echo esc_attr( (string) BIL_WP_Ticket_Sale::MAX_HOLDER_NAME_LENGTH ); ?>" <?php echo 1 === $slot ? 'required' : ''; ?>>
 					</label>
 				<?php endfor; ?>
@@ -93,8 +122,15 @@ final class BIL_WP_Season_Checkout {
 
 	/** No-JS forms may submit unused trailing blank fields; no extra names are accepted. */
 	public static function parse_selection( $year, $quantity, $holders, ?string $date = null ): ?array {
-		if ( ( ! is_string( $year ) && ! is_int( $year ) ) || ! preg_match( '/^[0-9]{4}$/D', (string) $year ) ||
-			( ! is_int( $quantity ) && ! is_string( $quantity ) ) || ! preg_match( '/^[1-5]$/D', (string) $quantity ) ||
+		if ( ( ! is_string( $year ) && ! is_int( $year ) ) || ! preg_match( '/^[0-9]{4}$/D', (string) $year ) ) {
+			return null;
+		}
+		$names = self::parse_holders( $quantity, $holders );
+		return null === $names ? null : BIL_WP_Ticket_Sale::season_snapshot( (int) $year, (int) $quantity, $names, $date );
+	}
+
+	private static function parse_holders( $quantity, $holders ): ?array {
+		if ( ( ! is_int( $quantity ) && ! is_string( $quantity ) ) || ! preg_match( '/^[1-5]$/D', (string) $quantity ) ||
 			! is_array( $holders ) || ! array_is_list( $holders ) || count( $holders ) > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
 			return null;
 		}
@@ -103,12 +139,16 @@ final class BIL_WP_Season_Checkout {
 			array_pop( $holders );
 			--$holder_count;
 		}
-		return BIL_WP_Ticket_Sale::season_snapshot( (int) $year, (int) $quantity, $holders, $date );
+		return BIL_WP_Ticket_Sale::normalize_holders( (int) $quantity, $holders );
 	}
 
-	private static function request_snapshot( $quantity ): ?array {
+	private static function request_snapshot( $quantity, int $product_id ): ?array {
 		// WooCommerce owns the cart request. All unslashed fields are validated by parse_selection.
 		// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( self::is_match( $product_id ) ) {
+			$names = self::parse_holders( $quantity, wp_unslash( $_POST['bil_holders'] ?? array() ) );
+			return null === $names ? null : BIL_WP_Ticket_Sale::match_snapshot( self::request_sale_id( $_POST ), (int) $quantity, $names );
+		}
 		return self::parse_selection( wp_unslash( $_POST['bil_season_year'] ?? '' ), $quantity, wp_unslash( $_POST['bil_holders'] ?? array() ) );
 		// phpcs:enable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 	}
@@ -132,19 +172,29 @@ final class BIL_WP_Season_Checkout {
 		if ( ! self::is_target( (int) ( $line['product_id'] ?? 0 ) ) || ! is_array( $snapshot ) ) {
 			return false;
 		}
+		if ( self::is_match( (int) $line['product_id'] ) ) {
+			$product = wc_get_product( (int) $line['product_id'] );
+			if ( ! $product instanceof WC_Product || ! $product->is_purchasable() ) {
+				return false;
+			}
+			$match = $snapshot['match_id'] ?? null;
+			$sale  = is_int( $match ) ? BIL_WP_Match_Sales::active_sale( $match ) : null;
+			$names = self::parse_holders( $line['quantity'] ?? null, $snapshot['holders'] ?? null );
+			return null !== $sale && null !== $names && $snapshot === BIL_WP_Ticket_Sale::match_snapshot( $sale, (int) $line['quantity'], $names );
+		}
 		$expected = self::parse_selection( $snapshot['season_year'] ?? null, $line['quantity'] ?? null, $snapshot['holders'] ?? null );
 		return null !== $expected && $snapshot === $expected;
 	}
 
 	private static function invalid_message(): string {
-		return __( 'Kontroller sesong, antall og navn (maks 30 tegn per navn). Du kan kjøpe opptil fem sesongkort per ordre. Legg eventuelt kortene i handlekurven på nytt.', 'bjornevatn-il' );
+		return __( 'Kontroller kamp eller sesong, antall og navn (maks 30 tegn per navn). Du kan kjøpe opptil fem billetter per ordre. Legg eventuelt billettene i handlekurven på nytt.', 'bjornevatn-il' );
 	}
 
 	public static function validate_add( bool $passed, int $product_id, $quantity ): bool {
 		if ( ! $passed || ! self::is_target( $product_id ) ) {
 			return $passed;
 		}
-		if ( null === self::request_snapshot( $quantity ) || self::count_tickets() + (int) $quantity > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
+		if ( null === self::request_snapshot( $quantity, $product_id ) || self::count_tickets() + (int) $quantity > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
 			wc_add_notice( self::invalid_message(), 'error' );
 			return false;
 		}
@@ -153,7 +203,7 @@ final class BIL_WP_Season_Checkout {
 
 	public static function cart_data( array $data, int $product_id, int $variation_id, $quantity ): array {
 		if ( self::is_target( $product_id ) ) {
-			$snapshot = self::request_snapshot( $quantity );
+			$snapshot = self::request_snapshot( $quantity, $product_id );
 			if ( null === $snapshot || self::count_tickets() + (int) $quantity > BIL_WP_Ticket_Sale::MAX_HOLDERS ) {
 				throw new Exception( esc_html( self::invalid_message() ) );
 			}
@@ -166,7 +216,7 @@ final class BIL_WP_Season_Checkout {
 
 	public static function validate_update( bool $passed, string $key, array $line, $quantity ): bool {
 		if ( self::is_ticket_line( $line ) && 0 !== (int) $quantity && (string) $quantity !== (string) $line['quantity'] ) {
-			wc_add_notice( __( 'Fjern sesongkortene og legg dem inn på nytt for å endre antall eller navn.', 'bjornevatn-il' ), 'error' );
+			wc_add_notice( __( 'Fjern billettene og legg dem inn på nytt for å endre antall eller navn.', 'bjornevatn-il' ), 'error' );
 			return false;
 		}
 		return $passed;
@@ -194,8 +244,8 @@ final class BIL_WP_Season_Checkout {
 		if ( self::valid_line( $line ) ) {
 			$snapshot  = $line[ self::SNAPSHOT ];
 			$display[] = array(
-				'key'   => __( 'Sesong', 'bjornevatn-il' ),
-				'value' => (string) $snapshot['season_year'],
+				'key'   => 'match' === $snapshot['ticket_type'] ? __( 'Kamp', 'bjornevatn-il' ) : __( 'Sesong', 'bjornevatn-il' ),
+				'value' => 'match' === $snapshot['ticket_type'] ? self::match_label( $snapshot['match_id'] ) : (string) $snapshot['season_year'],
 			);
 			foreach ( $snapshot['holders'] as $index => $holder ) {
 				$display[] = array(
@@ -208,6 +258,11 @@ final class BIL_WP_Season_Checkout {
 		return $display;
 	}
 
+	private static function match_label( int $match_id ): string {
+		$source = BIL_WP_Match_Sales::source( $match_id );
+		return null === $source ? '' : $source['home'] . ' – ' . $source['away'] . ' | ' . wp_date( 'd.m.Y H:i', $source['start'] );
+	}
+
 	public static function order_line( WC_Order_Item_Product $item, string $key, array $line ): void {
 		if ( ! self::is_ticket_line( $line ) ) {
 			return;
@@ -216,6 +271,11 @@ final class BIL_WP_Season_Checkout {
 			throw new Exception( esc_html( self::invalid_message() ) );
 		}
 		$item->add_meta_data( BIL_WP_Ticket_Sale::ORDER_SNAPSHOT_META, $line[ self::SNAPSHOT ], true );
-		$item->add_meta_data( __( 'Sesong', 'bjornevatn-il' ), $line[ self::SNAPSHOT ]['season_year'], true );
+		$snapshot = $line[ self::SNAPSHOT ];
+		if ( 'match' === $snapshot['ticket_type'] ) {
+			$item->add_meta_data( __( 'Kamp', 'bjornevatn-il' ), self::match_label( $snapshot['match_id'] ), true );
+		} else {
+			$item->add_meta_data( __( 'Sesong', 'bjornevatn-il' ), $snapshot['season_year'], true );
+		}
 	}
 }

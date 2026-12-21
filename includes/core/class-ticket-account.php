@@ -61,7 +61,7 @@ final class BIL_WP_Ticket_Account {
 	/** Return only display/authorization fields, never the credential digest. */
 	private static function ticket( int $id ): ?array {
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, order_id, order_item_id, holder_index, holder_name, season_year, valid_until, state FROM %i WHERE id = %d AND ticket_type = %s', BIL_WP_Entitlements::table(), $id, 'season' ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, order_id, order_item_id, holder_index, holder_name, ticket_type, match_id, season_year, valid_until, state FROM %i WHERE id = %d', BIL_WP_Entitlements::table(), $id ), ARRAY_A );
 		return is_array( $row ) ? $row : null;
 	}
 
@@ -431,11 +431,11 @@ final class BIL_WP_Ticket_Account {
 		if ( null === $ticket ) {
 			return self::denied();
 		}
-		$number = BIL_WP_Issuance::season_number( (int) $ticket['season_year'], $id );
+		$number = BIL_WP_Issuance::ticket_number( $ticket );
 		if ( null === $number ) {
 			return self::denied();
 		}
-		$pdf = BIL_WP_Ticket_PDF::render_season_for_entitlement( $id );
+		$pdf = BIL_WP_Ticket_PDF::render_for_entitlement( $id );
 		// Recheck ownership, order lifecycle, holder snapshot and ticket state immediately before serving bytes.
 		if ( $ticket !== self::authorized_ticket( $id ) ) {
 			return self::denied();
@@ -523,13 +523,13 @@ final class BIL_WP_Ticket_Account {
 			if ( ! self::owned( $order ) ) {
 				continue;
 			}
-			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, order_id, order_item_id, holder_index, holder_name, season_year, valid_until, state FROM %i WHERE order_id = %d AND ticket_type = %s ORDER BY id DESC LIMIT %d', BIL_WP_Entitlements::table(), $order->get_id(), 'season', BIL_WP_Ticket_Sale::MAX_HOLDERS ), ARRAY_A );
+			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, order_id, order_item_id, holder_index, holder_name, ticket_type, match_id, season_year, valid_until, state FROM %i WHERE order_id = %d ORDER BY id DESC LIMIT %d', BIL_WP_Entitlements::table(), $order->get_id(), BIL_WP_Ticket_Sale::MAX_HOLDERS ), ARRAY_A );
 			if ( ! $rows ) {
 				continue;
 			}
 			$plan = BIL_WP_Paid_Season_Orders::order_refund_plan( $order );
 			foreach ( $rows as $ticket ) {
-				$number = BIL_WP_Issuance::season_number( (int) $ticket['season_year'], (int) $ticket['id'] );
+				$number = BIL_WP_Issuance::ticket_number( $ticket );
 				if ( null !== $number ) {
 					$entries[] = array(
 						'ticket' => $ticket,
@@ -565,8 +565,10 @@ final class BIL_WP_Ticket_Account {
 		);
 		foreach ( $entries as $entry ) {
 			$ticket = $entry['ticket'];
+			$source = 'match' === $ticket['ticket_type'] ? BIL_WP_Match_Sales::source( (int) $ticket['match_id'] ) : null;
 			/* translators: %d: season year. */
-			echo '<article class="bil-account-ticket"><h3>' . esc_html( sprintf( __( 'Sesongkort %d', 'bjornevatn-il' ), (int) $ticket['season_year'] ) ) . '</h3>';
+			$title = 'match' === $ticket['ticket_type'] ? ( null === $source ? __( 'Kampbillett', 'bjornevatn-il' ) : $source['home'] . ' – ' . $source['away'] ) : sprintf( __( 'Sesongkort %d', 'bjornevatn-il' ), (int) $ticket['season_year'] );
+			echo '<article class="bil-account-ticket"><h3>' . esc_html( $title ) . '</h3>';
 			echo '<p>' . esc_html( $ticket['holder_name'] ) . '<br>' . esc_html( $entry['number'] ) . '<br>' . esc_html( $labels[ $entry['status'] ] ) . '</p>';
 			if ( 'active' === $entry['status'] ) {
 				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
@@ -574,7 +576,9 @@ final class BIL_WP_Ticket_Account {
 				echo '<input type="hidden" name="ticket_id" value="' . esc_attr( (string) $ticket['id'] ) . '">';
 				wp_nonce_field( self::DOWNLOAD . '_' . $ticket['id'], '_wpnonce', false );
 				echo '<button type="submit" class="woocommerce-button button">' . esc_html__( 'Last ned PDF', 'bjornevatn-il' ) . '</button></form>';
-				self::render_refund( $ticket );
+				if ( 'season' === $ticket['ticket_type'] ) {
+					self::render_refund( $ticket );
+				}
 			}
 			echo '</article>';
 		}
