@@ -32,7 +32,7 @@ final class BIL_WP_Season_Checkout {
 
 	private static function request_sale_id( array $input ): int {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Strict positive integer.
-		$id = filter_var( wp_unslash( $input['bil_match'] ?? '' ), FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+		$id = filter_var( wp_unslash( $input['bil_ticket_sale_id'] ?? '' ), FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
 		return false === $id ? 0 : $id;
 	}
 
@@ -94,7 +94,7 @@ final class BIL_WP_Season_Checkout {
 		?>
 		<div class="bil-season-fields">
 			<?php if ( $is_match ) : ?>
-				<input type="hidden" name="bil_match" value="<?php echo esc_attr( (string) $sale_id ); ?>">
+				<input type="hidden" name="bil_ticket_sale_id" value="<?php echo esc_attr( (string) $sale_id ); ?>">
 				<p><?php echo esc_html( $source['home'] . ' – ' . $source['away'] . ' | ' . wp_date( 'd.m.Y H:i', $source['start'] ) ); ?></p>
 			<?php elseif ( $selection['show_picker'] ) : ?>
 				<fieldset class="bil-season-years">
