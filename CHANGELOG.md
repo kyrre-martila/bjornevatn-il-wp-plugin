@@ -4,6 +4,7 @@
 
 - Correct match ticket PDF contrast and holder positioning; fit long team names within their own text areas. Season card and QR rendering remain unchanged.
 - Keep native shared WooCommerce order emails with a neutral completed-order heading/subject and conditional PDF-attachment information linking to Min side; retain existing consumer information and attachment handling.
+- Fix ticket issuance for Norwegian and other Unicode holder names with WordPress column-aware inserts; preserve the ASCII credential hash, locked snapshot checks and rollback.
 - Cover rendered match PDFs, long names, native email content, paid mixed orders and unpaid order rejection in regression checks.
 
 ## 0.6.12 — 2026-12-21
