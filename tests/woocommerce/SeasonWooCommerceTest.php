@@ -200,7 +200,7 @@ final class SeasonWooCommerceTest extends TestCase {
             self::assertStringContainsString('name="bil_ticket_sale_id" value="' . $sale . '"', $markup);
             self::assertStringContainsString('name="bil_holders[]"', $markup);
             self::assertStringContainsString('Bjørnevatn – Synthetic visitor', $markup);
-            $this->assert_ticket_display_totals($product);
+            $this->assert_ticket_display_totals($product, true);
         } finally {
             $_GET = $oldGet;
             $_POST = $oldPost;
@@ -209,7 +209,7 @@ final class SeasonWooCommerceTest extends TestCase {
         }
     }
 
-    private function assert_ticket_display_totals(WC_Product $product): void {
+    private function assert_ticket_display_totals(WC_Product $product, bool $isMatch = false): void {
         $previousProduct = $GLOBALS['product'] ?? null;
         $GLOBALS['product'] = $product;
         ob_start();
@@ -218,6 +218,17 @@ final class SeasonWooCommerceTest extends TestCase {
         } finally {
             $markup = ob_get_clean();
             $GLOBALS['product'] = $previousProduct;
+        }
+        if ($isMatch) {
+            self::assertStringContainsString('data-quantity-label="Antall billetter"', $markup);
+            self::assertStringContainsString('class="bil-ticket-match"', $markup);
+            self::assertStringNotContainsString('data-season-title=', $markup);
+        } else {
+            self::assertStringContainsString('data-quantity-label="Antall sesongkort"', $markup);
+            $selection = BIL_WP_Ticket_Sale::season_selection();
+            foreach ($selection['show_picker'] ? $selection['years'] : [$selection['default_year']] as $year) {
+                self::assertStringContainsString('data-season-title="Sesongkort ' . $year . '"', $markup);
+            }
         }
         foreach ([1, 2, 5] as $quantity) {
             $expected = html_entity_decode(wp_strip_all_tags(wc_price(wc_get_price_to_display($product, ['qty' => $quantity]))), ENT_QUOTES, 'UTF-8');

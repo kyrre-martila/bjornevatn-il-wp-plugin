@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.9 — 2026-12-21
+
+- Put match details ahead of the price in dedicated ticket layouts without moving submitted form controls.
+- Show the selected season in the ticket heading and expose the native quantity label with ticket-specific wording.
+- Cover both ticket types, season changes, accessible labels and existing live totals in regression tests.
+
 ## 0.6.8 — 2026-12-21
 
 - Show live ticket totals using WooCommerce tax-aware display prices and currency formatting; retain native cart calculations and validation.

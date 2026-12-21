@@ -97,7 +97,7 @@ final class BIL_WP_Season_Checkout {
 		}
 		$selection = BIL_WP_Ticket_Sale::season_selection();
 		?>
-		<div class="bil-season-fields">
+		<div class="bil-season-fields" data-quantity-label="<?php echo esc_attr( $is_match ? __( 'Antall billetter', 'bjornevatn-il' ) : __( 'Antall sesongkort', 'bjornevatn-il' ) ); ?>">
 			<?php if ( $is_match ) : ?>
 				<input type="hidden" name="bil_ticket_sale_id" value="<?php echo esc_attr( (string) $sale_id ); ?>">
 				<div class="bil-ticket-match">
@@ -114,11 +114,11 @@ final class BIL_WP_Season_Checkout {
 				<fieldset class="bil-season-years">
 					<legend><?php esc_html_e( 'Velg sesong', 'bjornevatn-il' ); ?></legend>
 					<?php foreach ( $selection['years'] as $year ) : ?>
-						<label><input type="radio" name="bil_season_year" value="<?php echo esc_attr( (string) $year ); ?>" <?php checked( $selection['default_year'], $year ); ?> required><span><?php echo esc_html( (string) $year ); ?></span></label>
+						<label><input type="radio" name="bil_season_year" value="<?php echo esc_attr( (string) $year ); ?>" data-season-title="<?php /* translators: %s: season year. */ echo esc_attr( sprintf( __( 'Sesongkort %s', 'bjornevatn-il' ), (string) $year ) ); ?>" <?php checked( $selection['default_year'], $year ); ?> required><span><?php echo esc_html( (string) $year ); ?></span></label>
 					<?php endforeach; ?>
 				</fieldset>
 			<?php else : ?>
-				<input type="hidden" name="bil_season_year" value="<?php echo esc_attr( (string) $selection['default_year'] ); ?>">
+				<input type="hidden" name="bil_season_year" value="<?php echo esc_attr( (string) $selection['default_year'] ); ?>" data-season-title="<?php /* translators: %s: season year. */ echo esc_attr( sprintf( __( 'Sesongkort %s', 'bjornevatn-il' ), (string) $selection['default_year'] ) ); ?>">
 				<p class="bil-season-year"><?php /* translators: %s: season year. */ printf( esc_html__( 'Sesongkort %s', 'bjornevatn-il' ), esc_html( (string) $selection['default_year'] ) ); ?></p>
 			<?php endif; ?>
 			<fieldset class="bil-season-holders">
