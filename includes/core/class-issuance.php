@@ -114,34 +114,32 @@ final class BIL_WP_Issuance {
 
 			// Lock the existing line range before writing; a replay cannot add or remove paid slots.
 			$existing = $wpdb->get_col( $wpdb->prepare( 'SELECT holder_index FROM %i WHERE order_item_id = %d ORDER BY holder_index FOR UPDATE', $table, $line['order_item_id'] ) );
-			if ( '' !== $wpdb->last_error || ( $existing && range( 1, $line['quantity'] ) !== array_map( 'intval', $existing ) ) ) {
+			if ( '' !== $wpdb->last_error || ! is_array( $existing ) || ( $existing && range( 1, $line['quantity'] ) !== array_map( 'intval', $existing ) ) ) {
 				throw new RuntimeException( 'slot_conflict' );
 			}
 
 			foreach ( $line['holders'] as $index => $name ) {
 				$slot = $index + 1;
 				$hash = hash( 'sha256', self::token( $key, $line['order_item_id'], $slot ) );
-				// No-op on a duplicate key; never modify an existing ticket or its lifecycle.
-				if ( false === $wpdb->query(
-					$wpdb->prepare(
-						'INSERT INTO %i (order_id, order_item_id, holder_index, holder_name, ticket_type, match_id, season_year, valid_until, state, token_hash, created_at, updated_at)
-						VALUES (%d, %d, %d, %s, %s, NULLIF(%d, 0), NULLIF(%d, 0), NULLIF(%s, %s), %s, %s, %s, %s)
-						ON DUPLICATE KEY UPDATE id = id',
-						$table,
-						$line['order_id'],
-						$line['order_item_id'],
-						$slot,
-						$name,
-						$line['ticket_type'],
-						$line['match_id'] ?? 0,
-						$line['season_year'] ?? 0,
-						$line['valid_until'] ?? '',
-						'',
-						'pending',
-						$hash,
-						$now,
-						$now
-					)
+				// Existing slots were locked above. Replays only inspect them; never overwrite a ticket.
+				// Native insert validates each column's charset (UTF-8 holder, ASCII credential hash).
+				if ( ! $existing && 1 !== $wpdb->insert(
+					$table,
+					array(
+						'order_id'      => $line['order_id'],
+						'order_item_id' => $line['order_item_id'],
+						'holder_index'  => $slot,
+						'holder_name'   => $name,
+						'ticket_type'   => $line['ticket_type'],
+						'match_id'      => $line['match_id'],
+						'season_year'   => $line['season_year'],
+						'valid_until'   => $line['valid_until'],
+						'state'         => 'pending',
+						'token_hash'    => $hash,
+						'created_at'    => $now,
+						'updated_at'    => $now,
+					),
+					array( '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s' )
 				) ) {
 					throw new RuntimeException( 'insert_failed' );
 				}

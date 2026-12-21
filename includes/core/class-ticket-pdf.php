@@ -89,19 +89,21 @@ final class BIL_WP_Ticket_PDF {
 			if ( ! $document->supports_text( $names[0] ) ) {
 				return self::error( 'bil_pdf_font_character' );
 			}
-			// Same approved coordinates in native millimetres, no HTML or CSS renderer.
+			// Native millimetre coordinates for each approved background, no HTML renderer.
 			$document->Image( $background, 0, 0, 175, 100, 'PNG' );
 			if ( $is_match ) {
 				if ( ! $document->supports_text( $source['home'] . $source['away'] ) ) {
 					return self::error( 'bil_pdf_font_character' );
 				}
-				self::draw_text( $document, $source['home'], 12, 53, 23, 96, false );
-				self::draw_text( $document, $source['away'], 12, 65, 23, 96, false );
-				self::draw_text( $document, wp_date( 'd.m.Y H:i', $source['start'] ), 12, 75, 16, 96, false );
+				self::draw_match_team( $document, $source['home'], 46 );
+				self::draw_match_team( $document, $source['away'], 62 );
+				self::draw_text( $document, wp_date( 'd.m.Y H:i', $source['start'] ), 12, 74, 16, 96, false, array( 255, 236, 4 ) );
+				// The match background has a different holder label and white panel.
+				self::draw_text( $document, $names[0], 12, 90, 20, 94, false, array( 7, 26, 80 ), 8 );
 			} else {
 				self::draw_text( $document, (string) $row['season_year'], 39, 64.7, 42, 45, true );
+				self::draw_text( $document, $names[0], 12, 87, 26, 96, false );
 			}
-			self::draw_text( $document, $names[0], 12, 87, 26, 96, false );
 			self::draw_qr( $document, $credential );
 			self::draw_text( $document, $number, 143.5, 72, 15, 43, true );
 			$pdf = $document->Output( 'S' );
@@ -178,7 +180,7 @@ final class BIL_WP_Ticket_PDF {
 	}
 
 	/** Scale text by actual font width; never clip or silently remove holder names. */
-	private static function draw_text( tFPDF $document, string $text, float $x, float $baseline, float $max_size, float $max_width, bool $center ): void {
+	private static function draw_text( tFPDF $document, string $text, float $x, float $baseline, float $max_size, float $max_width, bool $center, array $color = array( 7, 26, 80 ), float $min_size = 10 ): void {
 		$document->SetFontSize( $max_size );
 		$width = $document->GetStringWidth( $text );
 		if ( $width <= 0 ) {
@@ -187,12 +189,41 @@ final class BIL_WP_Ticket_PDF {
 		$size = min( $max_size, floor( $max_size * $max_width / $width * 4 ) / 4 );
 		$document->SetFontSize( $size );
 		$width = $document->GetStringWidth( $text );
-		if ( $size < 10 || $width > $max_width ) {
+		if ( $size < $min_size || $width > $max_width ) {
 			throw new RuntimeException( 'ticket_text_does_not_fit' );
 		}
 		$left = $center ? $x - $width / 2 : $x;
-		$document->SetTextColor( 7, 26, 80 );
+		$document->SetTextColor( ...$color );
 		$document->Text( $left, $baseline, $text );
+	}
+
+	/** Fit long club names into two lines within their own dedicated vertical area. */
+	private static function draw_match_team( tFPDF $document, string $name, float $baseline ): void {
+		$white = array( 255, 255, 255 );
+		$document->SetFontSize( 12 );
+		$width = $document->GetStringWidth( $name );
+		$words = explode( ' ', $name );
+		if ( $width <= 96 || count( $words ) < 2 ) {
+			self::draw_text( $document, $name, 12, $baseline, 23, 96, false, $white, 8 );
+			return;
+		}
+		// Break at the word boundary nearest half the measured width.
+		$left        = array_shift( $words );
+		$space_width = $document->GetStringWidth( ' ' );
+		$left_width  = $document->GetStringWidth( $left );
+		$remaining   = count( $words );
+		while ( $remaining > 1 ) {
+			$next_width = $left_width + $space_width + $document->GetStringWidth( $words[0] );
+			if ( abs( $next_width - $width / 2 ) >= abs( $left_width - $width / 2 ) ) {
+				break;
+			}
+			$left       = $left . ' ' . array_shift( $words );
+			$left_width = $next_width;
+			--$remaining;
+		}
+		// Seven millimetres between baselines leaves room for ascenders and descenders.
+		self::draw_text( $document, $left, 12, $baseline - 3, 16, 96, false, $white, 8 );
+		self::draw_text( $document, implode( ' ', $words ), 12, $baseline + 4, 16, 96, false, $white, 8 );
 	}
 
 	/** Draw a standards-encoded vector QR, including a four-module quiet zone. */

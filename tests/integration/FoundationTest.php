@@ -458,6 +458,28 @@ final class FoundationTest extends TestCase {
         }
     }
 
+    public function test_reservation_preserves_unicode_names_and_rejects_changed_snapshot(): void {
+        global $wpdb;
+        self::assertTrue(BIL_WP_Installer::install());
+        $line = $this->synthetic_ticket_line();
+        $line['holders'] = ["Åse O'Neill Ægir", str_repeat('Ø', 30)];
+        $table = BIL_WP_Entitlements::table();
+        try {
+            $ids = BIL_WP_Issuance::reserve($line);
+            self::assertIsArray($ids);
+            self::assertCount(2, array_unique($ids));
+            self::assertSame($line['holders'], $wpdb->get_col($wpdb->prepare(
+                'SELECT holder_name FROM %i WHERE order_item_id = %d ORDER BY holder_index', $table, $line['order_item_id']
+            )));
+            self::assertSame($ids, BIL_WP_Issuance::reserve($line));
+            $changed = array_replace($line, ['holders' => ["Ase O'Neill Ægir", $line['holders'][1]]]);
+            self::assertWPError(BIL_WP_Issuance::reserve($changed), 'bil_issuance_failed');
+            self::assertSame($ids, BIL_WP_Issuance::reserve($line));
+        } finally {
+            $wpdb->delete($table, ['order_id' => $line['order_id']]);
+        }
+    }
+
     public function test_ticket_account_policy_blocks_non_active_and_refunded_tickets(): void {
         $line = $this->synthetic_ticket_line();
         $ticket = [
