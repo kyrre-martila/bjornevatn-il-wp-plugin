@@ -140,8 +140,56 @@ final class BIL_WP_Rental {
 		}
 		echo '</select></p>';
 		echo '<p><label for="bil-rental-buffer">' . esc_html__( 'Timer mellom bookinger', 'bjornevatn-il' ) . '</label> <input id="bil-rental-buffer" type="number" name="buffer_hours" min="0" max="168" step="1" required value="' . esc_attr( (string) ( $settings['buffer_hours'] ?? 0 ) ) . '"></p>';
+		self::rate_fields( $settings['rates'] ?? array() );
 		submit_button();
 		echo '</form></div>';
+	}
+
+	/** Fixed packages use a duration in hours; hourly rates use whole hours. */
+	public static function normalize_rates( $rows ): ?array {
+		if ( ! is_array( $rows ) || count( $rows ) > 20 ) {
+			return null;
+		}
+		$rates = array();
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) || ! is_string( $row['name'] ?? null ) ) {
+				return null;
+			}
+			$name = sanitize_text_field( $row['name'] );
+			if ( '' === $name ) {
+				continue;
+			}
+			$mode = $row['mode'] ?? '';
+			$hours = self::integer( $row['hours'] ?? null, 168 );
+			$price = self::integer( $row['price'] ?? null, 1000000 );
+			if ( strlen( $name ) > 120 || ! in_array( $mode, array( 'fixed', 'hourly' ), true ) ||
+				null === $hours || null === $price || $price <= 0 || ( 'fixed' === $mode && $hours <= 0 ) ) {
+				return null;
+			}
+			$rates[] = array(
+				'name' => $name,
+				'mode' => $mode,
+				'hours' => 'hourly' === $mode ? 1 : $hours,
+				'price_ore' => $price * 100,
+			);
+		}
+		return $rates;
+	}
+
+	private static function rate_fields( array $rates ): void {
+		echo '<h2>' . esc_html__( 'Leietyper og priser', 'bjornevatn-il' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Fyll inn navn, prismodell, varighet og pris i hele kroner. Tomt navn fjerner leietypen. Ved timeleie gjelder prisen per time.', 'bjornevatn-il' ) . '</p>';
+		echo '<table class="widefat"><thead><tr><th>' . esc_html__( 'Navn', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Prismodell', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Timer', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Pris (kr)', 'bjornevatn-il' ) . '</th></tr></thead><tbody>';
+		$count = min( 20, max( 5, count( $rates ) + 1 ) );
+		for ( $i = 0; $i < $count; ++$i ) {
+			$rate = $rates[ $i ] ?? array();
+			$prefix = 'rates[' . $i . ']';
+			echo '<tr><td><input aria-label="' . esc_attr__( 'Navn', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[name]' ) . '" maxlength="120" value="' . esc_attr( $rate['name'] ?? '' ) . '"></td>';
+			echo '<td><select aria-label="' . esc_attr__( 'Prismodell', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[mode]' ) . '"><option value="fixed"' . selected( $rate['mode'] ?? 'fixed', 'fixed', false ) . '>' . esc_html__( 'Fastpris', 'bjornevatn-il' ) . '</option><option value="hourly"' . selected( $rate['mode'] ?? '', 'hourly', false ) . '>' . esc_html__( 'Timepris', 'bjornevatn-il' ) . '</option></select></td>';
+			echo '<td><input aria-label="' . esc_attr__( 'Timer', 'bjornevatn-il' ) . '" type="number" min="0" max="168" name="' . esc_attr( $prefix . '[hours]' ) . '" value="' . esc_attr( (string) ( $rate['hours'] ?? 1 ) ) . '"></td>';
+			echo '<td><input aria-label="' . esc_attr__( 'Pris i kroner', 'bjornevatn-il' ) . '" type="number" min="0" max="1000000" name="' . esc_attr( $prefix . '[price]' ) . '" value="' . esc_attr( (string) ( ( $rate['price_ore'] ?? 0 ) / 100 ) ) . '"></td></tr>';
+		}
+		echo '</tbody></table>';
 	}
 
 	public static function save_settings(): void {
@@ -160,6 +208,12 @@ final class BIL_WP_Rental {
 			wp_die( esc_html__( 'Kontroller produkt og timer mellom bookinger.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
 		$settings = self::settings();
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated and sanitized by normalize_rates.
+		$rates = self::normalize_rates( wp_unslash( $_POST['rates'] ?? null ) );
+		if ( null === $rates ) {
+			wp_die( esc_html__( 'Kontroller leietyper, varighet og priser.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		$settings['rates'] = $rates;
 		$settings['product_id'] = $id;
 		$settings['buffer_hours'] = $buffer;
 		update_option( 'bil_rental_settings', $settings, false );
