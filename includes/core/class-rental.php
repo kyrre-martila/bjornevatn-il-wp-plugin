@@ -41,6 +41,7 @@ final class BIL_WP_Rental {
 		add_action( 'admin_menu', array( self::class, 'settings_menu' ) );
 		add_action( 'admin_post_bil_save_rental_settings', array( self::class, 'save_settings' ) );
 		add_action( 'admin_post_bil_create_rental', array( self::class, 'create_handler' ) );
+		add_action( 'admin_post_bil_cancel_manual_rental', array( self::class, 'cancel_manual_handler' ) );
 		foreach ( self::statuses() as $status => $label ) {
 			register_post_status(
 				$status,
@@ -113,8 +114,127 @@ final class BIL_WP_Rental {
 	}
 
 	public static function settings_menu(): void {
+		add_submenu_page( 'edit.php?post_type=' . self::TYPE, __( 'Kalender', 'bjornevatn-il' ), __( 'Kalender', 'bjornevatn-il' ), 'bil_manage_settings', 'bil-rental-calendar', array( self::class, 'calendar_page' ) );
 		add_submenu_page( 'edit.php?post_type=' . self::TYPE, __( 'Registrer utleie', 'bjornevatn-il' ), __( 'Registrer utleie', 'bjornevatn-il' ), 'bil_manage_settings', 'bil-rental-create', array( self::class, 'create_page' ) );
 		add_submenu_page( 'edit.php?post_type=' . self::TYPE, __( 'Utleieinnstillinger', 'bjornevatn-il' ), __( 'Innstillinger', 'bjornevatn-il' ), 'bil_manage_settings', 'bil-rental-settings', array( self::class, 'settings_page' ) );
+	}
+
+	/** Admin-only monthly calendar. Dates are displayed in the site timezone. */
+	public static function calendar_page(): void {
+		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
+		}
+		$month = isset( $_GET['month'] ) && is_string( $_GET['month'] ) ? sanitize_text_field( wp_unslash( $_GET['month'] ) ) : '';
+		$first = DateTimeImmutable::createFromFormat( '!Y-m', $month, wp_timezone() );
+		if ( false === $first || $first->format( 'Y-m' ) !== $month || (int) $first->format( 'Y' ) < 1970 || (int) $first->format( 'Y' ) > 9998 ) {
+			$first = current_datetime()->modify( 'first day of this month' )->setTime( 0, 0 );
+		}
+		$next = $first->modify( '+1 month' );
+		$base = admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-calendar' );
+		$statuses = self::statuses();
+		$records = get_posts(
+			array(
+				'post_type' => self::TYPE,
+				'post_status' => array_merge( self::blocking_statuses(), array( 'bil_r_requested' ) ),
+				'numberposts' => -1,
+				'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Bounded calendar interval.
+					array( 'key' => '_bil_rental_start', 'value' => $next->getTimestamp(), 'compare' => '<', 'type' => 'NUMERIC' ),
+					array( 'key' => '_bil_rental_end', 'value' => $first->getTimestamp(), 'compare' => '>', 'type' => 'NUMERIC' ),
+				),
+			)
+		);
+		$days = array();
+		foreach ( $records as $record ) {
+			$start = (int) get_post_meta( $record->ID, '_bil_rental_start', true );
+			$end = (int) get_post_meta( $record->ID, '_bil_rental_end', true );
+			if ( $start <= 0 || $end <= $start ) {
+				continue;
+			}
+			for ( $day = $first; $day < $next; $day = $day->modify( '+1 day' ) ) {
+				if ( $start < $day->modify( '+1 day' )->getTimestamp() && $end > $day->getTimestamp() ) {
+					$days[ $day->format( 'j' ) ][] = $record;
+				}
+			}
+		}
+		echo '<div class="wrap"><h1>' . esc_html__( 'Utleiekalender', 'bjornevatn-il' ) . '</h1><p>';
+		echo '<a class="button" href="' . esc_url( add_query_arg( 'month', $first->modify( '-1 month' )->format( 'Y-m' ), $base ) ) . '">' . esc_html__( 'Forrige måned', 'bjornevatn-il' ) . '</a> ';
+		echo '<a class="button" href="' . esc_url( $base ) . '">' . esc_html__( 'Denne måneden', 'bjornevatn-il' ) . '</a> ';
+		echo '<a class="button" href="' . esc_url( add_query_arg( 'month', $next->format( 'Y-m' ), $base ) ) . '">' . esc_html__( 'Neste måned', 'bjornevatn-il' ) . '</a></p>';
+		echo '<h2>' . esc_html( wp_date( 'F Y', $first->getTimestamp() ) ) . '</h2><div style="overflow-x:auto"><table class="widefat fixed" style="min-width:700px"><thead><tr>';
+		foreach ( array( __( 'Man', 'bjornevatn-il' ), __( 'Tir', 'bjornevatn-il' ), __( 'Ons', 'bjornevatn-il' ), __( 'Tor', 'bjornevatn-il' ), __( 'Fre', 'bjornevatn-il' ), __( 'Lør', 'bjornevatn-il' ), __( 'Søn', 'bjornevatn-il' ) ) as $label ) {
+			echo '<th scope="col">' . esc_html( $label ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		$offset = (int) $first->format( 'N' ) - 1;
+		$total = (int) $first->format( 't' );
+		for ( $cell = 0; $cell < (int) ceil( ( $offset + $total ) / 7 ) * 7; ++$cell ) {
+			if ( 0 === $cell % 7 ) {
+				echo '<tr>';
+			}
+			$number = $cell - $offset + 1;
+			echo '<td style="height:90px;vertical-align:top;border:1px solid #ddd">';
+			if ( $number >= 1 && $number <= $total ) {
+				echo '<strong>' . esc_html( (string) $number ) . '</strong>';
+				foreach ( $days[ $number ] ?? array() as $record ) {
+					echo '<div><a href="#bil-rental-' . esc_attr( (string) $record->ID ) . '">' . esc_html( $record->post_title ) . '</a><br><small>' . esc_html( $statuses[ $record->post_status ] ) . '</small></div>';
+				}
+			}
+			echo '</td>';
+			if ( 6 === $cell % 7 ) {
+				echo '</tr>';
+			}
+		}
+		echo '</tbody></table></div><h2>' . esc_html__( 'Perioder denne måneden', 'bjornevatn-il' ) . '</h2>';
+		foreach ( $records as $record ) {
+			echo '<div class="card" id="bil-rental-' . esc_attr( (string) $record->ID ) . '"><h3>' . esc_html( $record->post_title ) . '</h3><p>' . esc_html( $statuses[ $record->post_status ] ) . '</p><p>';
+			echo esc_html( wp_date( 'd.m.Y H:i', (int) get_post_meta( $record->ID, '_bil_rental_start', true ) ) . ' – ' . wp_date( 'd.m.Y H:i', (int) get_post_meta( $record->ID, '_bil_rental_end', true ) ) ) . '</p>';
+			echo '<p>' . esc_html( (string) get_post_meta( $record->ID, '_bil_rental_internal_note', true ) ) . '</p>';
+			if ( self::is_manual( $record ) ) {
+				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_manual_rental"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
+				wp_nonce_field( 'bil_cancel_manual_rental_' . $record->ID );
+				submit_button( __( 'Frigjør perioden', 'bjornevatn-il' ), 'secondary', 'submit', false );
+				echo '</form>';
+			}
+			echo '</div>';
+		}
+		echo '</div>';
+	}
+
+	private static function is_manual( WP_Post $record ): bool {
+		return self::TYPE === $record->post_type &&
+			in_array( $record->post_status, array( 'bil_r_blocked', 'bil_r_confirmed' ), true ) &&
+			! get_post_meta( $record->ID, '_bil_rental_order_id', true ) &&
+			! get_post_meta( $record->ID, '_bil_rental_customer_id', true );
+	}
+
+	public static function cancel_manual_handler(): void {
+		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
+		}
+		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+			wp_die( esc_html__( 'Bruk skjemaet.', 'bjornevatn-il' ), '', array( 'response' => 405 ) );
+		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
+		check_admin_referer( 'bil_cancel_manual_rental_' . $id );
+		$result = self::with_calendar_lock(
+			static function () use ( $id ) {
+				if ( ! $id ) {
+					return new WP_Error( 'bil_rental_invalid', __( 'Ugyldig utleie.', 'bjornevatn-il' ) );
+				}
+				clean_post_cache( $id );
+				$record = get_post( $id );
+				if ( ! $record instanceof WP_Post || ! self::is_manual( $record ) ) {
+					return new WP_Error( 'bil_rental_invalid', __( 'Perioden kan ikke frigjøres her.', 'bjornevatn-il' ) );
+				}
+				return wp_update_post( array( 'ID' => $id, 'post_status' => 'bil_r_cancelled' ), true );
+			}
+		);
+		if ( is_wp_error( $result ) || ! $result ) {
+			wp_die( esc_html__( 'Kunne ikke frigjøre perioden.', 'bjornevatn-il' ), '', array( 'response' => 409 ) );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-calendar' ) );
+		exit;
 	}
 
 	/** Parse a local wall-clock time without silently normalizing invalid dates. */
