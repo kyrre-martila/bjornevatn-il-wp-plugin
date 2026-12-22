@@ -7,7 +7,6 @@ on:
         required: false
         type: string
         default: ''
-  pull_request:
 permissions:
   contents: read
 jobs:
