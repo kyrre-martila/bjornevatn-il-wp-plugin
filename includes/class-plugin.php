@@ -27,6 +27,7 @@ final class BIL_WP_Plugin {
 		require_once __DIR__ . '/core/class-scanner-page.php';
 		require_once __DIR__ . '/core/class-sponsors.php';
 		require_once __DIR__ . '/core/class-positions.php';
+		require_once __DIR__ . '/core/class-rental.php';
 		register_activation_hook( BIL_WP_FILE, array( BIL_WP_Installer::class, 'activate' ) );
 		add_action( 'plugins_loaded', array( self::class, 'boot' ) );
 	}
@@ -53,6 +54,7 @@ final class BIL_WP_Plugin {
 					BIL_WP_Scanner_Access::register_admin();
 					BIL_WP_Sponsors::register();
 					BIL_WP_Positions::register();
+					BIL_WP_Rental::register();
 				}
 			}
 		);
