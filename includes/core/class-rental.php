@@ -40,6 +40,7 @@ final class BIL_WP_Rental {
 		self::register_fields();
 		add_action( 'admin_menu', array( self::class, 'settings_menu' ) );
 		add_action( 'admin_post_bil_save_rental_settings', array( self::class, 'save_settings' ) );
+		add_action( 'admin_post_bil_create_rental', array( self::class, 'create_handler' ) );
 		foreach ( self::statuses() as $status => $label ) {
 			register_post_status(
 				$status,
@@ -112,7 +113,82 @@ final class BIL_WP_Rental {
 	}
 
 	public static function settings_menu(): void {
+		add_submenu_page( 'edit.php?post_type=' . self::TYPE, __( 'Registrer utleie', 'bjornevatn-il' ), __( 'Registrer utleie', 'bjornevatn-il' ), 'bil_manage_settings', 'bil-rental-create', array( self::class, 'create_page' ) );
 		add_submenu_page( 'edit.php?post_type=' . self::TYPE, __( 'Utleieinnstillinger', 'bjornevatn-il' ), __( 'Innstillinger', 'bjornevatn-il' ), 'bil_manage_settings', 'bil-rental-settings', array( self::class, 'settings_page' ) );
+	}
+
+	/** Parse a local wall-clock time without silently normalizing invalid dates. */
+	public static function local_time( string $value ): ?int {
+		$date = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $value, wp_timezone() );
+		if ( false === $date || $date->format( 'Y-m-d\TH:i' ) !== $value ) {
+			return null;
+		}
+		return $date->getTimestamp();
+	}
+
+	public static function create_page(): void {
+		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
+		}
+		echo '<div class="wrap"><h1>' . esc_html__( 'Registrer utleie eller sperring', 'bjornevatn-il' ) . '</h1><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_create_rental">';
+		wp_nonce_field( 'bil_create_rental' );
+		echo '<p><label for="bil-kind">' . esc_html__( 'Type', 'bjornevatn-il' ) . '</label> <select id="bil-kind" name="kind"><option value="bil_r_blocked">' . esc_html__( 'Sperret periode', 'bjornevatn-il' ) . '</option><option value="bil_r_confirmed">' . esc_html__( 'Manuelt avtalt utleie', 'bjornevatn-il' ) . '</option></select></p>';
+		foreach ( array( 'start' => __( 'Fra', 'bjornevatn-il' ), 'end' => __( 'Til', 'bjornevatn-il' ) ) as $key => $label ) {
+			echo '<p><label for="bil-' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label> <input required type="datetime-local" id="bil-' . esc_attr( $key ) . '" name="' . esc_attr( $key ) . '"></p>';
+		}
+		echo '<p><label for="bil-rental-title">' . esc_html__( 'Navn eller formål', 'bjornevatn-il' ) . '</label> <input required maxlength="120" id="bil-rental-title" name="title"></p>';
+		echo '<p><label for="bil-rental-note">' . esc_html__( 'Intern merknad', 'bjornevatn-il' ) . '</label><br><textarea id="bil-rental-note" name="note" maxlength="2000" rows="4"></textarea></p>';
+		echo '<p>' . esc_html__( 'Manuell utleie oppretter ingen betalingsordre.', 'bjornevatn-il' ) . '</p>';
+		submit_button();
+		echo '</form></div>';
+	}
+
+	public static function create_handler(): void {
+		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
+		}
+		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+			wp_die( esc_html__( 'Bruk skjemaet.', 'bjornevatn-il' ), '', array( 'response' => 405 ) );
+		}
+		check_admin_referer( 'bil_create_rental' );
+		$kind = isset( $_POST['kind'] ) && is_string( $_POST['kind'] ) ? sanitize_key( wp_unslash( $_POST['kind'] ) ) : '';
+		$title = isset( $_POST['title'] ) && is_string( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
+		$note = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['note'] ) ) : '';
+		$start = isset( $_POST['start'] ) && is_string( $_POST['start'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : null;
+		$end = isset( $_POST['end'] ) && is_string( $_POST['end'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['end'] ) ) ) : null;
+		if ( ! in_array( $kind, array( 'bil_r_blocked', 'bil_r_confirmed' ), true ) || null === $start || null === $end || $start <= 0 || $end <= $start || '' === $title || strlen( $title ) > 120 || strlen( $note ) > 2000 ) {
+			wp_die( esc_html__( 'Kontroller leieperioden og feltene.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		$result = self::with_calendar_lock(
+			static function () use ( $kind, $title, $note, $start, $end ) {
+				$available = self::available( $start, $end );
+				if ( true !== $available ) {
+					return is_wp_error( $available ) ? $available : new WP_Error( 'bil_rental_overlap', __( 'Perioden er ikke ledig.', 'bjornevatn-il' ) );
+				}
+				// Stage as draft until all required metadata has been persisted.
+				$id = wp_insert_post( array( 'post_type' => self::TYPE, 'post_status' => 'draft', 'post_title' => $title ), true );
+				if ( is_wp_error( $id ) || ! $id ) {
+					return new WP_Error( 'bil_rental_write', __( 'Kunne ikke registrere utleien.', 'bjornevatn-il' ) );
+				}
+				foreach ( array( 'start' => $start, 'end' => $end, 'internal_note' => $note ) as $key => $value ) {
+					if ( false === add_post_meta( $id, '_bil_rental_' . $key, $value, true ) ) {
+						wp_delete_post( $id, true );
+						return new WP_Error( 'bil_rental_write', __( 'Kunne ikke lagre utleien.', 'bjornevatn-il' ) );
+					}
+				}
+				$saved = wp_update_post( array( 'ID' => $id, 'post_status' => $kind ), true );
+				if ( is_wp_error( $saved ) || ! $saved || $kind !== get_post_status( $id ) ) {
+					wp_delete_post( $id, true );
+					return new WP_Error( 'bil_rental_write', __( 'Kunne ikke bekrefte utleien.', 'bjornevatn-il' ) );
+				}
+				return $id;
+			}
+		);
+		if ( is_wp_error( $result ) ) {
+			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 409 ) );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
+		exit;
 	}
 
 	public static function settings_page(): void {
