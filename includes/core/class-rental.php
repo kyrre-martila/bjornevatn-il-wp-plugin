@@ -216,9 +216,94 @@ final class BIL_WP_Rental {
 		$settings['rates'] = $rates;
 		$settings['product_id'] = $id;
 		$settings['buffer_hours'] = $buffer;
-		update_option( 'bil_rental_settings', $settings, false );
+		$result = self::with_calendar_lock(
+			static function () use ( $settings ) {
+				update_option( 'bil_rental_settings', $settings, false );
+				return true;
+			}
+		);
+		if ( is_wp_error( $result ) ) {
+			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 503 ) );
+		}
 		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-settings' ) );
 		exit;
+	}
+
+	/** All reservation mutations must use this same database lock, including buffer changes. */
+	public static function with_calendar_lock( callable $operation ) {
+		global $wpdb;
+		$key = 'bil_rental_' . md5( DB_NAME . ':' . $wpdb->posts );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Serialize calendar writes across requests.
+		$locked = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $key ) );
+		if ( '1' !== (string) $locked ) {
+			return new WP_Error( 'bil_rental_busy', __( 'Kalenderen er opptatt. Prøv igjen.', 'bjornevatn-il' ) );
+		}
+		try {
+			return $operation();
+		} finally {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the connection-scoped lock.
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $key ) );
+		}
+	}
+
+	public static function blocking_statuses(): array {
+		return array( 'bil_r_unpaid', 'bil_r_confirmed', 'bil_r_blocked', 'bil_r_completed' );
+	}
+
+	/** Half-open intervals: touching endpoints are allowed when the buffer is zero. */
+	public static function overlaps( int $start, int $end, int $other_start, int $other_end, int $buffer_seconds ): bool {
+		return $start - $buffer_seconds < $other_end && $other_start < $end + $buffer_seconds;
+	}
+
+	/**
+	 * Authoritative availability lookup. Call under with_calendar_lock before reserving.
+	 * @return bool|WP_Error False means occupied; errors must never mean available.
+	 */
+	public static function available( int $start, int $end, int $exclude_id = 0 ) {
+		if ( $start <= 0 || $end <= $start || $exclude_id < 0 || ! BIL_WP_Installer::ready() ) {
+			return new WP_Error( 'bil_rental_invalid_period', __( 'Ugyldig leieperiode.', 'bjornevatn-il' ) );
+		}
+		global $wpdb;
+		// Read settings directly to avoid stale persistent cache after a concurrent save.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Authoritative calendar settings.
+		$raw = $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, 'bil_rental_settings' ) );
+		$error = new WP_Error( 'bil_rental_calendar_unavailable', __( 'Kunne ikke kontrollere kalenderen.', 'bjornevatn-il' ) );
+		if ( '' !== $wpdb->last_error ) {
+			return $error;
+		}
+		$settings = null === $raw ? array() : maybe_unserialize( $raw );
+		$buffer = is_array( $settings ) ? self::integer( $settings['buffer_hours'] ?? 0, 168 ) : null;
+		if ( null === $buffer ) {
+			return $error;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read uncached reservation intervals and detect malformed records.
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			'SELECT p.ID, p.post_status, s.meta_value AS starts, e.meta_value AS ends FROM %i p LEFT JOIN %i s ON s.post_id = p.ID AND s.meta_key = %s LEFT JOIN %i e ON e.post_id = p.ID AND e.meta_key = %s WHERE p.post_type = %s AND p.post_status IN (%s, %s, %s, %s) AND p.ID <> %d',
+			$wpdb->posts,
+			$wpdb->postmeta,
+			'_bil_rental_start',
+			$wpdb->postmeta,
+			'_bil_rental_end',
+			self::TYPE,
+			...array_merge( self::blocking_statuses(), array( $exclude_id ) )
+		), ARRAY_A );
+		if ( '' !== $wpdb->last_error || ! is_array( $rows ) ) {
+			return $error;
+		}
+		$seen = array();
+		foreach ( $rows as $row ) {
+			$id = (int) $row['ID'];
+			$from = self::integer( $row['starts'], PHP_INT_MAX );
+			$to = self::integer( $row['ends'], PHP_INT_MAX );
+			if ( isset( $seen[ $id ] ) || null === $from || null === $to || $from <= 0 || $to <= $from ) {
+				return $error;
+			}
+			$seen[ $id ] = true;
+			if ( self::overlaps( $start, $end, $from, $to, $buffer * HOUR_IN_SECONDS ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public static function statuses(): array {
