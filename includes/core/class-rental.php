@@ -546,9 +546,13 @@ final class BIL_WP_Rental {
 				echo '<button class="button button-primary" name="decision" value="approve">' . esc_html__( 'Godkjenn', 'bjornevatn-il' ) . '</button> ';
 				echo '<button class="button" name="decision" value="reject">' . esc_html__( 'Avvis', 'bjornevatn-il' ) . '</button></form>';
 			}
-			if ( self::is_manual( $record ) ) {
+			if ( self::is_manual( $record ) || 'bil_r_unpaid' === $record->post_status ) {
 				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_manual_rental"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
 				wp_nonce_field( 'bil_cancel_manual_rental_' . $record->ID );
+				if ( 'bil_r_unpaid' === $record->post_status ) {
+					echo '<p>' . esc_html__( 'Kontroller at eventuell betaling er avbrutt hos betalingsleverandøren, og kanseller betalingsordren i WooCommerce før perioden frigjøres.', 'bjornevatn-il' ) . '</p>';
+					echo '<label><input type="checkbox" name="payment_checked" value="1" required> ' . esc_html__( 'Betaling er kontrollert og kan ikke gjennomføres.', 'bjornevatn-il' ) . '</label>';
+				}
 				submit_button( __( 'Frigjør perioden', 'bjornevatn-il' ), 'secondary', 'submit', false );
 				echo '</form>';
 			}
@@ -750,14 +754,24 @@ final class BIL_WP_Rental {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
 		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
 		check_admin_referer( 'bil_cancel_manual_rental_' . $id );
+		$payment_checked = isset( $_POST['payment_checked'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['payment_checked'] ) );
 		$result = self::with_calendar_lock(
-			static function () use ( $id ) {
+			static function () use ( $id, $payment_checked ) {
 				if ( ! $id ) {
 					return new WP_Error( 'bil_rental_invalid', __( 'Ugyldig utleie.', 'bjornevatn-il' ) );
 				}
 				clean_post_cache( $id );
 				$record = get_post( $id );
-				if ( ! $record instanceof WP_Post || ! self::is_manual( $record ) ) {
+				if ( ! $record instanceof WP_Post || self::TYPE !== $record->post_type ) {
+					return new WP_Error( 'bil_rental_invalid', __( 'Ugyldig utleie.', 'bjornevatn-il' ) );
+				}
+				if ( 'bil_r_unpaid' === $record->post_status && $payment_checked && function_exists( 'wc_get_order' ) ) {
+					$order_id = (int) get_post_meta( $id, '_bil_rental_order_id', true );
+					$order    = $order_id ? wc_get_order( $order_id ) : false;
+					if ( ! $order || (int) $order->get_meta( '_bil_rental_id' ) !== $id || ! $order->has_status( 'cancelled' ) || $order->get_date_paid() ) {
+						return new WP_Error( 'bil_rental_payment', __( 'Betalingsordren må være kansellert og ubetalt.', 'bjornevatn-il' ) );
+					}
+				} elseif ( ! self::is_manual( $record ) ) {
 					return new WP_Error( 'bil_rental_invalid', __( 'Perioden kan ikke frigjøres her.', 'bjornevatn-il' ) );
 				}
 				return wp_update_post( array(
@@ -767,7 +781,7 @@ final class BIL_WP_Rental {
 			}
 		);
 		if ( is_wp_error( $result ) || ! $result ) {
-			wp_die( esc_html__( 'Kunne ikke frigjøre perioden.', 'bjornevatn-il' ), '', array( 'response' => 409 ) );
+			wp_die( esc_html( is_wp_error( $result ) ? $result->get_error_message() : __( 'Kunne ikke frigjøre perioden.', 'bjornevatn-il' ) ), '', array( 'response' => 409 ) );
 		}
 		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-calendar' ) );
 		exit;
