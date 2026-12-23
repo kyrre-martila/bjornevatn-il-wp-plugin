@@ -46,6 +46,7 @@ final class BIL_WP_Rental {
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'account_menu' ), 20 );
 		add_action( 'woocommerce_account_bil-rentals_endpoint', array( self::class, 'render_account' ) );
 		add_action( 'template_redirect', array( self::class, 'account_no_cache' ), 0 );
+		add_filter( 'woocommerce_valid_order_statuses_for_payment', array( self::class, 'payment_statuses' ), 10, 2 );
 		add_action( 'woocommerce_payment_complete', array( self::class, 'confirm_paid_order' ) );
 		add_action( 'woocommerce_order_status_processing', array( self::class, 'confirm_paid_order' ) );
 		add_action( 'woocommerce_order_status_completed', array( self::class, 'confirm_paid_order' ) );
@@ -550,7 +551,7 @@ final class BIL_WP_Rental {
 				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_manual_rental"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
 				wp_nonce_field( 'bil_cancel_manual_rental_' . $record->ID );
 				if ( 'bil_r_unpaid' === $record->post_status ) {
-					echo '<p>' . esc_html__( 'Kontroller at eventuell betaling er avbrutt hos betalingsleverandøren, og kanseller betalingsordren i WooCommerce før perioden frigjøres.', 'bjornevatn-il' ) . '</p>';
+					echo '<p>' . esc_html__( 'Kontroller at eventuell betaling er avbrutt hos betalingsleverandøren, og kanseller eventuell betalingsordre i WooCommerce før perioden frigjøres.', 'bjornevatn-il' ) . '</p>';
 					echo '<label><input type="checkbox" name="payment_checked" value="1" required> ' . esc_html__( 'Betaling er kontrollert og kan ikke gjennomføres.', 'bjornevatn-il' ) . '</label>';
 				}
 				submit_button( __( 'Frigjør perioden', 'bjornevatn-il' ), 'secondary', 'submit', false );
@@ -663,6 +664,22 @@ final class BIL_WP_Rental {
 		}
 	}
 
+	/** An incomplete or cancelled reservation must never expose a payable order. */
+	public static function payment_statuses( array $statuses, WC_Order $order ): array {
+		if ( 'bil_rental' !== $order->get_created_via() && ! $order->get_meta( '_bil_rental_id' ) ) {
+			return $statuses;
+		}
+		$id = self::integer( $order->get_meta( '_bil_rental_id' ), PHP_INT_MAX );
+		if ( ! $id || self::TYPE !== get_post_type( $id ) || 'bil_r_unpaid' !== get_post_status( $id ) ||
+			$order->get_id() !== (int) get_post_meta( $id, '_bil_rental_order_id', true ) ||
+			$order->get_customer_id() !== (int) get_post_meta( $id, '_bil_rental_customer_id', true ) ||
+			'NOK' !== $order->get_currency() ||
+			(int) round( (float) $order->get_total() * 100 ) !== (int) get_post_meta( $id, '_bil_rental_price_ore', true ) ) {
+			return array();
+		}
+		return $statuses;
+	}
+
 	/** Confirm only a paid, mutually linked order with the agreed customer and amount. */
 	public static function confirm_paid_order( int $order_id ): void {
 		if ( ! BIL_WP_Installer::ready() || ! function_exists( 'wc_get_order' ) ) {
@@ -754,7 +771,7 @@ final class BIL_WP_Rental {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
 		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
 		check_admin_referer( 'bil_cancel_manual_rental_' . $id );
-		$payment_checked = isset( $_POST['payment_checked'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['payment_checked'] ) );
+		$payment_checked = isset( $_POST['payment_checked'] ) && is_string( $_POST['payment_checked'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['payment_checked'] ) );
 		$result = self::with_calendar_lock(
 			static function () use ( $id, $payment_checked ) {
 				if ( ! $id ) {
@@ -768,7 +785,7 @@ final class BIL_WP_Rental {
 				if ( 'bil_r_unpaid' === $record->post_status && $payment_checked && function_exists( 'wc_get_order' ) ) {
 					$order_id = (int) get_post_meta( $id, '_bil_rental_order_id', true );
 					$order    = $order_id ? wc_get_order( $order_id ) : false;
-					if ( ! $order || (int) $order->get_meta( '_bil_rental_id' ) !== $id || ! $order->has_status( 'cancelled' ) || $order->get_date_paid() ) {
+					if ( $order_id && ( ! $order || (int) $order->get_meta( '_bil_rental_id' ) !== $id || ! $order->has_status( 'cancelled' ) || $order->get_date_paid() ) ) {
 						return new WP_Error( 'bil_rental_payment', __( 'Betalingsordren må være kansellert og ubetalt.', 'bjornevatn-il' ) );
 					}
 				} elseif ( ! self::is_manual( $record ) ) {
