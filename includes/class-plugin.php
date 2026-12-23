@@ -112,7 +112,7 @@ final class BIL_WP_Plugin {
 			'ticketing'      => class_exists( 'WooCommerce' ),
 			'woocommerce'    => class_exists( 'WooCommerce' ),
 			'admission'      => BIL_WP_Scanner_Page::enabled(),
-			'rental'         => false,
+			'rental'         => true,
 		);
 	}
 }
