@@ -38,6 +38,10 @@ final class BIL_WP_Rental {
 			)
 		);
 		self::register_fields();
+		add_filter( 'woocommerce_get_query_vars', array( self::class, 'account_query_vars' ) );
+		add_filter( 'woocommerce_account_menu_items', array( self::class, 'account_menu' ), 20 );
+		add_action( 'woocommerce_account_bil-rentals_endpoint', array( self::class, 'render_account' ) );
+		add_action( 'template_redirect', array( self::class, 'account_no_cache' ), 0 );
 		add_action( 'woocommerce_payment_complete', array( self::class, 'confirm_paid_order' ) );
 		add_action( 'woocommerce_order_status_processing', array( self::class, 'confirm_paid_order' ) );
 		add_action( 'woocommerce_order_status_completed', array( self::class, 'confirm_paid_order' ) );
@@ -61,6 +65,92 @@ final class BIL_WP_Rental {
 					'show_in_admin_status_list' => true,
 				)
 			);
+		}
+	}
+
+	public static function account_query_vars( array $vars ): array {
+		$vars['bil-rentals'] = 'utleier';
+		return $vars;
+	}
+
+	public static function account_menu( array $items ): array {
+		$result = array();
+		foreach ( $items as $key => $label ) {
+			$result[ $key ] = $label;
+			if ( 'dashboard' === $key ) {
+				$result['bil-rentals'] = __( 'Mine utleier', 'bjornevatn-il' );
+			}
+		}
+		if ( ! isset( $result['bil-rentals'] ) ) {
+			$result['bil-rentals'] = __( 'Mine utleier', 'bjornevatn-il' );
+		}
+		return $result;
+	}
+
+	public static function account_no_cache(): void {
+		if ( function_exists( 'is_account_page' ) && is_account_page() ) {
+			nocache_headers();
+			if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+				define( 'DONOTCACHEPAGE', true );
+			}
+		}
+	}
+
+	/** Never accept a customer identifier from the request. */
+	public static function render_account(): void {
+		$customer_id = get_current_user_id();
+		if ( ! $customer_id || ! BIL_WP_Installer::ready() || ! function_exists( 'wc_get_order' ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only bounded pagination.
+		$page  = self::integer( wp_unslash( $_GET['bil_rental_page'] ?? '1' ), 1000 );
+		$page  = max( 1, $page ?? 1 );
+		$query = new WP_Query(
+			array(
+				'post_type'      => self::TYPE,
+				'post_status'    => array_keys( self::statuses() ),
+				'author'         => $customer_id,
+				'posts_per_page' => 20,
+				'paged'          => $page,
+				'orderby'        => 'date',
+				'order'          => 'DESC',
+			)
+		);
+		$labels = self::statuses();
+		echo '<h2>' . esc_html__( 'Mine utleier', 'bjornevatn-il' ) . '</h2>';
+		$shown = false;
+		foreach ( $query->posts as $record ) {
+			if ( (int) $record->post_author !== $customer_id || (int) get_post_meta( $record->ID, '_bil_rental_customer_id', true ) !== $customer_id ) {
+				continue;
+			}
+			$shown    = true;
+			$id       = $record->ID;
+			$start    = (int) get_post_meta( $id, '_bil_rental_start', true );
+			$end      = (int) get_post_meta( $id, '_bil_rental_end', true );
+			$price    = (int) get_post_meta( $id, '_bil_rental_price_ore', true );
+			$order_id = (int) get_post_meta( $id, '_bil_rental_order_id', true );
+			echo '<article class="bil-account-rental"><h3>' . esc_html( $record->post_title ) . '</h3>';
+			echo '<p class="bil-account-rental__period">' . esc_html( wp_date( 'd.m.Y H:i', $start ) . ' – ' . wp_date( 'd.m.Y H:i', $end ) ) . '</p>';
+			echo '<p class="bil-account-rental__status">' . esc_html( $labels[ $record->post_status ] ) . '</p>';
+			echo '<p class="bil-account-rental__price">' . esc_html( number_format_i18n( $price / 100, 2 ) . ' kr' ) . '</p>';
+			$order = $order_id ? wc_get_order( $order_id ) : false;
+			if ( $order instanceof WC_Order && (int) $order->get_customer_id() === $customer_id && (int) $order->get_meta( '_bil_rental_id' ) === $id ) {
+				echo '<p><a href="' . esc_url( $order->get_view_order_url() ) . '">' . esc_html__( 'Vis ordre', 'bjornevatn-il' ) . '</a></p>';
+				if ( 'bil_r_unpaid' === $record->post_status && $order->needs_payment() && 'NOK' === $order->get_currency() && (int) round( (float) $order->get_total() * 100 ) === $price ) {
+					echo '<p><a class="woocommerce-button button bil-account-rental__pay" href="' . esc_url( $order->get_checkout_payment_url() ) . '">' . esc_html__( 'Betal utleie', 'bjornevatn-il' ) . '</a></p>';
+				}
+			}
+			echo '</article>';
+		}
+		if ( ! $shown ) {
+			echo '<p class="bil-account-empty">' . esc_html__( 'Ingen utleier å vise.', 'bjornevatn-il' ) . '</p>';
+		}
+		$url = wc_get_account_endpoint_url( 'bil-rentals' );
+		if ( $page > 1 ) {
+			echo '<p><a href="' . esc_url( add_query_arg( 'bil_rental_page', $page - 1, $url ) ) . '">' . esc_html__( 'Nyere utleier', 'bjornevatn-il' ) . '</a></p>';
+		}
+		if ( $page < (int) $query->max_num_pages && $page < 1000 ) {
+			echo '<p><a href="' . esc_url( add_query_arg( 'bil_rental_page', $page + 1, $url ) ) . '">' . esc_html__( 'Eldre utleier', 'bjornevatn-il' ) . '</a></p>';
 		}
 	}
 
