@@ -2,6 +2,49 @@
 use PHPUnit\Framework\TestCase;
 
 final class RentalWooCommerceTest extends TestCase {
+    public function test_overlap_boundaries_and_buffer(): void {
+        self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 150, 250, 0));
+        self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 0));
+        self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10));
+        self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 210, 300, 10));
+    }
+
+    public function test_only_matching_unpaid_rental_order_can_be_paid(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $id = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_unpaid', 'post_title' => 'Synthetic rental'], true);
+        self::assertIsInt($id);
+        $order = new WC_Order();
+        try {
+            $order->set_created_via('bil_rental');
+            $order->set_currency('NOK');
+            $order->set_total('100');
+            $order->set_customer_id(1);
+            $order->update_meta_data('_bil_rental_id', $id);
+            $order->save();
+            $statuses = ['pending', 'failed'];
+            self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
+            update_post_meta($id, '_bil_rental_order_id', $order->get_id());
+            update_post_meta($id, '_bil_rental_customer_id', 1);
+            update_post_meta($id, '_bil_rental_price_ore', 10000);
+            self::assertSame($statuses, BIL_WP_Rental::payment_statuses($statuses, $order));
+            $order->set_total('101');
+            self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
+            $order->set_total('100');
+            $order->set_customer_id(2);
+            self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
+            $order->set_customer_id(1);
+            wp_update_post(['ID' => $id, 'post_status' => 'bil_r_cancelled']);
+            self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
+            self::assertSame($statuses, BIL_WP_Rental::payment_statuses($statuses, new WC_Order()));
+        } finally {
+            $order->delete(true);
+            wp_delete_post($id, true);
+        }
+    }
+
     public function test_rental_product_is_blocked_in_classic_and_store_api_carts(): void {
         self::assertTrue(BIL_WP_Installer::install());
         if (false === has_filter('woocommerce_is_purchasable', [BIL_WP_Rental::class, 'cart_purchasable'])) {
@@ -39,7 +82,7 @@ final class RentalWooCommerceTest extends TestCase {
             // WooCommerce Store API checks the same is_purchasable() boundary.
             $controller = new \Automattic\WooCommerce\StoreApi\Utilities\CartController();
             try {
-                $controller->validate_add_to_cart($rental, ['quantity' => 1, 'variation' => [], 'cart_item_data' => []]);
+                $controller->add_to_cart(['id' => $rental->get_id(), 'quantity' => 1]);
                 self::fail('Store API accepted the rental product.');
             } catch (\Automattic\WooCommerce\StoreApi\Exceptions\RouteException $exception) {
                 self::assertNotEmpty($exception->getMessage());
