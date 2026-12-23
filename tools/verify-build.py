@@ -24,6 +24,7 @@ with ZipFile(archive) as package:
     assert 'bjornevatn-il-wp-plugin/includes/core/class-seasons.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-sponsors.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-positions.php' in names
+    assert 'bjornevatn-il-wp-plugin/includes/core/class-rental.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-season-checkout.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-paid-season-orders.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-pdf.php' in names
