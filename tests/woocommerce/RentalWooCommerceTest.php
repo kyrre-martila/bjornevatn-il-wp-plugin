@@ -16,6 +16,7 @@ final class RentalWooCommerceTest extends TestCase {
         }
         $id = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_unpaid', 'post_title' => 'Synthetic rental'], true);
         self::assertIsInt($id);
+        self::assertGreaterThan(0, $id);
         $order = new WC_Order();
         try {
             $order->set_created_via('bil_rental');
@@ -36,12 +37,67 @@ final class RentalWooCommerceTest extends TestCase {
             $order->set_customer_id(2);
             self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
             $order->set_customer_id(1);
+            BIL_WP_Rental::confirm_paid_order($order->get_id());
+            self::assertSame('bil_r_unpaid', get_post_status($id));
+            $order->set_date_paid(time());
+            $order->set_status('processing');
+            $order->save();
+            BIL_WP_Rental::confirm_paid_order($order->get_id());
+            self::assertSame('bil_r_confirmed', get_post_status($id));
+            BIL_WP_Rental::confirm_paid_order($order->get_id());
+            self::assertSame('bil_r_confirmed', get_post_status($id));
             wp_update_post(['ID' => $id, 'post_status' => 'bil_r_cancelled']);
             self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
             self::assertSame($statuses, BIL_WP_Rental::payment_statuses($statuses, new WC_Order()));
         } finally {
             $order->delete(true);
             wp_delete_post($id, true);
+        }
+    }
+
+    public function test_account_only_displays_own_rentals_without_internal_notes(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $previous = get_current_user_id();
+        $users = [];
+        $records = [];
+        try {
+            foreach (['owner', 'other'] as $name) {
+                $user = wp_insert_user(['user_login' => 'rental_' . $name . '_' . wp_generate_password(12, false), 'user_pass' => wp_generate_password(), 'role' => 'subscriber']);
+                self::assertIsInt($user);
+                self::assertGreaterThan(0, $user);
+                $users[] = $user;
+                $record = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'post_author' => $user, 'post_title' => 'Rental fixture ' . $name], true);
+                self::assertIsInt($record);
+                self::assertGreaterThan(0, $record);
+                $records[] = $record;
+                update_post_meta($record, '_bil_rental_customer_id', $user);
+                update_post_meta($record, '_bil_rental_start', time() + 86400);
+                update_post_meta($record, '_bil_rental_end', time() + 90000);
+                update_post_meta($record, '_bil_rental_internal_note', 'Private fixture note');
+            }
+            wp_set_current_user($users[0]);
+            ob_start();
+            try {
+                BIL_WP_Rental::render_account();
+                $html = ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+            self::assertStringContainsString('Rental fixture owner', $html);
+            self::assertStringNotContainsString('Rental fixture other', $html);
+            self::assertStringNotContainsString('Private fixture note', $html);
+        } finally {
+            wp_set_current_user($previous);
+            foreach ($records as $record) {
+                wp_delete_post($record, true);
+            }
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            foreach ($users as $user) {
+                wp_delete_user($user);
+            }
         }
     }
 
