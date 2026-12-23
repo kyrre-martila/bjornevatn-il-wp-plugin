@@ -397,6 +397,13 @@ final class BIL_WP_Rental {
 				echo '<p>' . esc_html( (string) get_post_meta( $record->ID, '_bil_rental_customer_note', true ) ) . '</p>';
 				echo '<p>' . esc_html( number_format_i18n( (int) get_post_meta( $record->ID, '_bil_rental_price_ore', true ) / 100, 2 ) . ' kr' ) . '</p>';
 			}
+			$order_id = (int) get_post_meta( $record->ID, '_bil_rental_order_id', true );
+			if ( $order_id && function_exists( 'wc_get_order' ) ) {
+				$order = wc_get_order( $order_id );
+				if ( $order && (int) $order->get_meta( '_bil_rental_id' ) === $record->ID ) {
+					echo '<p><a href="' . esc_url( $order->get_edit_order_url() ) . '">' . esc_html__( 'Vis betalingsordre', 'bjornevatn-il' ) . '</a></p>';
+				}
+			}
 			if ( 'bil_r_requested' === $record->post_status ) {
 				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_decide_rental"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
 				wp_nonce_field( 'bil_decide_rental_' . $record->ID );
@@ -448,10 +455,72 @@ final class BIL_WP_Rental {
 				if ( true !== $available ) {
 					return is_wp_error( $available ) ? $available : new WP_Error( 'bil_rental_overlap', __( 'Perioden er ikke lenger ledig.', 'bjornevatn-il' ) );
 				}
-				// Payment integration must be installed before approval is enabled.
-				return new WP_Error( 'bil_rental_payment_unavailable', __( 'Betalingsintegrasjonen er ikke klar.', 'bjornevatn-il' ) );
+				return self::create_payment_order( $id, $customer_id, $product_id, $price, $start, $end );
 			}
 		);
+	}
+
+	/** Called only under the calendar lock, after validating the request. */
+	private static function create_payment_order( int $id, int $customer_id, int $product_id, int $price, int $start, int $end ) {
+		$error = new WP_Error( 'bil_rental_order', __( 'Kunne ikke opprette betalingsordre. Kontroller utleien og WooCommerce før nytt forsøk.', 'bjornevatn-il' ) );
+		if ( ! function_exists( 'wc_create_order' ) || 'NOK' !== get_woocommerce_currency() ) {
+			return $error;
+		}
+		$product = wc_get_product( $product_id );
+		if ( ! $product || 'publish' !== $product->get_status() ) {
+			return $error;
+		}
+		// Reserve first. A failed or interrupted order creation must not free a potentially payable period.
+		$saved = wp_update_post(
+			array(
+				'ID'          => $id,
+				'post_status' => 'bil_r_unpaid',
+			),
+			true
+		);
+		if ( is_wp_error( $saved ) || ! $saved || 'bil_r_unpaid' !== get_post_status( $id ) ) {
+			return $error;
+		}
+		try {
+			$customer = new WC_Customer( $customer_id );
+			$order    = new WC_Order();
+			$order->set_customer_id( $customer_id );
+			$order->set_created_via( 'bil_rental' );
+			$order->set_currency( 'NOK' );
+			$order->set_status( 'checkout-draft' );
+			$order->set_address( $customer->get_billing(), 'billing' );
+			if ( ! $order->get_billing_email() ) {
+				$order->set_billing_email( $customer->get_email() );
+			}
+			$order->update_meta_data( '_bil_rental_id', $id );
+			$item = new WC_Order_Item_Product();
+			$item->set_product( $product );
+			$item->set_quantity( 1 );
+			$item->set_subtotal( wc_format_decimal( $price / 100, 2 ) );
+			$item->set_total( wc_format_decimal( $price / 100, 2 ) );
+			$item->add_meta_data( __( 'Leietype', 'bjornevatn-il' ), (string) get_post_meta( $id, '_bil_rental_rate_name', true ), true );
+			$item->add_meta_data( __( 'Fra', 'bjornevatn-il' ), wp_date( 'd.m.Y H:i', $start ), true );
+			$item->add_meta_data( __( 'Til', 'bjornevatn-il' ), wp_date( 'd.m.Y H:i', $end ), true );
+			$order->add_item( $item );
+			$order->calculate_totals();
+			// Do not silently add tax or otherwise change the agreed amount.
+			if ( (int) round( (float) $order->get_total() * 100 ) !== $price ) {
+				return $error;
+			}
+			$order->save();
+			if ( ! $order->get_id() || ! add_post_meta( $id, '_bil_rental_order_id', $order->get_id(), true ) ) {
+				return $error;
+			}
+			$order->update_status( 'pending' );
+			if ( ! $order->has_status( 'pending' ) ) {
+				return $error;
+			}
+			return $order;
+		} catch ( Throwable $exception ) {
+			// Keep the reservation blocked for manual reconciliation; never create a second payable order.
+			wc_get_logger()->error( 'Rental order creation failed for rental ' . $id, array( 'source' => 'bil-rental' ) );
+			return $error;
+		}
 	}
 
 	public static function decision_handler(): void {
@@ -465,6 +534,12 @@ final class BIL_WP_Rental {
 		$result   = self::decide_request( $id ?? 0, $decision );
 		if ( is_wp_error( $result ) || ! $result ) {
 			wp_die( esc_html( is_wp_error( $result ) ? $result->get_error_message() : __( 'Kunne ikke behandle forespørselen.', 'bjornevatn-il' ) ), '', array( 'response' => 409 ) );
+		}
+		if ( $result instanceof WC_Order ) {
+			$emails = WC()->mailer()->get_emails();
+			if ( isset( $emails['WC_Email_Customer_Invoice'] ) ) {
+				$emails['WC_Email_Customer_Invoice']->trigger( $result->get_id(), $result );
+			}
 		}
 		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-calendar' ) );
 		exit;
