@@ -44,6 +44,7 @@ final class BIL_WP_Rental {
 		add_action( 'admin_post_bil_request_rental', array( self::class, 'request_handler' ) );
 		add_shortcode( 'bil_rental_calendar', array( self::class, 'calendar_shortcode' ) );
 		add_shortcode( 'bil_rental_form', array( self::class, 'form_shortcode' ) );
+		add_action( 'admin_post_bil_decide_rental', array( self::class, 'decision_handler' ) );
 		add_action( 'admin_post_bil_cancel_manual_rental', array( self::class, 'cancel_manual_handler' ) );
 		foreach ( self::statuses() as $status => $label ) {
 			register_post_status(
@@ -387,6 +388,21 @@ final class BIL_WP_Rental {
 			echo '<div class="card" id="bil-rental-' . esc_attr( (string) $record->ID ) . '"><h3>' . esc_html( $record->post_title ) . '</h3><p>' . esc_html( $statuses[ $record->post_status ] ) . '</p><p>';
 			echo esc_html( wp_date( 'd.m.Y H:i', (int) get_post_meta( $record->ID, '_bil_rental_start', true ) ) . ' – ' . wp_date( 'd.m.Y H:i', (int) get_post_meta( $record->ID, '_bil_rental_end', true ) ) ) . '</p>';
 			echo '<p>' . esc_html( (string) get_post_meta( $record->ID, '_bil_rental_internal_note', true ) ) . '</p>';
+			$customer_id = (int) get_post_meta( $record->ID, '_bil_rental_customer_id', true );
+			if ( $customer_id ) {
+				$customer = get_userdata( $customer_id );
+				if ( $customer ) {
+					echo '<p>' . esc_html( $customer->display_name . ' – ' . $customer->user_email ) . '</p>';
+				}
+				echo '<p>' . esc_html( (string) get_post_meta( $record->ID, '_bil_rental_customer_note', true ) ) . '</p>';
+				echo '<p>' . esc_html( number_format_i18n( (int) get_post_meta( $record->ID, '_bil_rental_price_ore', true ) / 100, 2 ) . ' kr' ) . '</p>';
+			}
+			if ( 'bil_r_requested' === $record->post_status ) {
+				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_decide_rental"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
+				wp_nonce_field( 'bil_decide_rental_' . $record->ID );
+				echo '<button class="button button-primary" name="decision" value="approve">' . esc_html__( 'Godkjenn', 'bjornevatn-il' ) . '</button> ';
+				echo '<button class="button" name="decision" value="reject">' . esc_html__( 'Avvis', 'bjornevatn-il' ) . '</button></form>';
+			}
 			if ( self::is_manual( $record ) ) {
 				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_manual_rental"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
 				wp_nonce_field( 'bil_cancel_manual_rental_' . $record->ID );
@@ -396,6 +412,62 @@ final class BIL_WP_Rental {
 			echo '</div>';
 		}
 		echo '</div>';
+	}
+
+	/** Decide a request under the same lock used for all calendar writes. */
+	public static function decide_request( int $id, string $decision ) {
+		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			return new WP_Error( 'bil_rental_forbidden', __( 'Du har ikke tilgang.', 'bjornevatn-il' ) );
+		}
+		return self::with_calendar_lock(
+			static function () use ( $id, $decision ) {
+				clean_post_cache( $id );
+				$record = get_post( $id );
+				if ( ! $id || ! $record instanceof WP_Post || self::TYPE !== $record->post_type || 'bil_r_requested' !== $record->post_status || ! in_array( $decision, array( 'approve', 'reject' ), true ) ) {
+					return new WP_Error( 'bil_rental_invalid', __( 'Forespørselen kan ikke behandles.', 'bjornevatn-il' ) );
+				}
+				if ( 'reject' === $decision ) {
+					return wp_update_post(
+						array(
+							'ID'          => $id,
+							'post_status' => 'bil_r_rejected',
+						),
+						true
+					);
+				}
+				$start       = (int) get_post_meta( $id, '_bil_rental_start', true );
+				$end         = (int) get_post_meta( $id, '_bil_rental_end', true );
+				$customer_id = (int) get_post_meta( $id, '_bil_rental_customer_id', true );
+				$price       = (int) get_post_meta( $id, '_bil_rental_price_ore', true );
+				$settings    = self::settings();
+				$product_id  = (int) ( $settings['product_id'] ?? 0 );
+				if ( $start <= time() || $end <= $start || ! $customer_id || ! get_userdata( $customer_id ) || $price <= 0 || ! $product_id || ! self::valid_product( $product_id ) || get_post_meta( $id, '_bil_rental_order_id', true ) ) {
+					return new WP_Error( 'bil_rental_invalid', __( 'Kontroller periode, kunde, pris og produkt.', 'bjornevatn-il' ) );
+				}
+				$available = self::available( $start, $end, $id );
+				if ( true !== $available ) {
+					return is_wp_error( $available ) ? $available : new WP_Error( 'bil_rental_overlap', __( 'Perioden er ikke lenger ledig.', 'bjornevatn-il' ) );
+				}
+				// Payment integration must be installed before approval is enabled.
+				return new WP_Error( 'bil_rental_payment_unavailable', __( 'Betalingsintegrasjonen er ikke klar.', 'bjornevatn-il' ) );
+			}
+		);
+	}
+
+	public static function decision_handler(): void {
+		if ( ! current_user_can( 'bil_manage_settings' ) || 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- ID is validated before verifying its record-specific nonce.
+		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
+		check_admin_referer( 'bil_decide_rental_' . $id );
+		$decision = isset( $_POST['decision'] ) && is_string( $_POST['decision'] ) ? sanitize_key( wp_unslash( $_POST['decision'] ) ) : '';
+		$result   = self::decide_request( $id ?? 0, $decision );
+		if ( is_wp_error( $result ) || ! $result ) {
+			wp_die( esc_html( is_wp_error( $result ) ? $result->get_error_message() : __( 'Kunne ikke behandle forespørselen.', 'bjornevatn-il' ) ), '', array( 'response' => 409 ) );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-calendar' ) );
+		exit;
 	}
 
 	private static function is_manual( WP_Post $record ): bool {
