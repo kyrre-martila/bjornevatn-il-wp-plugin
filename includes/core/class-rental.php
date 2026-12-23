@@ -42,7 +42,6 @@ final class BIL_WP_Rental {
 		add_filter( 'woocommerce_is_purchasable', array( self::class, 'cart_purchasable' ), PHP_INT_MAX, 2 );
 		add_filter( 'woocommerce_add_to_cart_validation', array( self::class, 'validate_cart_add' ), PHP_INT_MAX, 3 );
 		add_action( 'woocommerce_check_cart_items', array( self::class, 'validate_cart_items' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_get_query_vars', array( self::class, 'account_query_vars' ) );
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'account_menu' ), 20 );
 		add_action( 'woocommerce_account_bil-rentals_endpoint', array( self::class, 'render_account' ) );
 		add_action( 'template_redirect', array( self::class, 'account_no_cache' ), 0 );
@@ -916,12 +915,15 @@ final class BIL_WP_Rental {
 		$current = (int) ( $settings['product_id'] ?? 0 );
 		$shown   = false;
 		if ( function_exists( 'wc_get_products' ) ) {
-			foreach ( wc_get_products( array(
-				'type'    => 'simple',
-				'limit'   => 100,
-				'orderby' => 'name',
-				'order'   => 'ASC',
-			) ) as $product ) {
+			$products = wc_get_products(
+				array(
+					'type'    => 'simple',
+					'limit'   => 100,
+					'orderby' => 'name',
+					'order'   => 'ASC',
+				)
+			);
+			foreach ( $products as $product ) {
 				$id = $product->get_id();
 				if ( self::valid_product( $id ) ) {
 					echo '<option value="' . esc_attr( (string) $id ) . '"' . selected( $current, $id, false ) . '>' . esc_html( $product->get_name() . ' (#' . $id . ')' ) . '</option>';
