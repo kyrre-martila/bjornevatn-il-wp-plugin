@@ -17,7 +17,7 @@ final class BIL_WP_Rental {
 		register_post_type(
 			self::TYPE,
 			array(
-				'labels' => array(
+				'labels'              => array(
 					'name'          => __( 'Utleie', 'bjornevatn-il' ),
 					'singular_name' => __( 'Utleie', 'bjornevatn-il' ),
 					'all_items'     => __( 'Alle utleier', 'bjornevatn-il' ),
@@ -40,7 +40,7 @@ final class BIL_WP_Rental {
 		self::register_fields();
 		// Cart and Store API must never sell a rental without an approved booking.
 		add_filter( 'woocommerce_is_purchasable', array( self::class, 'cart_purchasable' ), PHP_INT_MAX, 2 );
-		add_filter( 'woocommerce_add_to_cart_validation', array( self::class, 'validate_cart_add' ), PHP_INT_MAX, 3 );
+		add_filter( 'woocommerce_add_to_cart_validation', array( self::class, 'validate_cart_add' ), PHP_INT_MAX, 2 );
 		add_action( 'woocommerce_check_cart_items', array( self::class, 'validate_cart_items' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'account_menu' ), 20 );
 		add_action( 'woocommerce_account_bil-rentals_endpoint', array( self::class, 'render_account' ) );
@@ -107,9 +107,9 @@ final class BIL_WP_Rental {
 			return;
 		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only bounded pagination.
-		$page  = self::integer( wp_unslash( $_GET['bil_rental_page'] ?? '1' ), 1000 );
-		$page  = max( 1, $page ?? 1 );
-		$query = new WP_Query(
+		$page   = self::integer( wp_unslash( $_GET['bil_rental_page'] ?? '1' ), 1000 );
+		$page   = max( 1, $page ?? 1 );
+		$query  = new WP_Query(
 			array(
 				'post_type'      => self::TYPE,
 				'post_status'    => array_keys( self::statuses() ),
@@ -202,7 +202,7 @@ final class BIL_WP_Rental {
 	}
 
 	/** Reject direct classic/Store API add-to-cart requests, including custom buttons. */
-	public static function validate_cart_add( bool $valid, int $product_id, int $quantity ): bool {
+	public static function validate_cart_add( bool $valid, int $product_id ): bool {
 		return $valid && ! self::is_rental_product( $product_id );
 	}
 
@@ -239,7 +239,16 @@ final class BIL_WP_Rental {
 		if ( ! is_string( $value ) && ! is_int( $value ) ) {
 			return null;
 		}
-		$result = filter_var( $value, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0, 'max_range' => $max ) ) );
+		$result = filter_var(
+			$value,
+			FILTER_VALIDATE_INT,
+			array(
+				'options' => array(
+					'min_range' => 0,
+					'max_range' => $max,
+				),
+			)
+		);
 		return false === $result ? null : $result;
 	}
 
@@ -382,7 +391,7 @@ final class BIL_WP_Rental {
 				if ( ! hash_equals( self::rate_version( $settings ), $version ) ) {
 					return new WP_Error( 'bil_rental_quote_changed', __( 'Prisene er endret. Last inn skjemaet på nytt.', 'bjornevatn-il' ) );
 				}
-				$hours    = ( $end - $start ) / HOUR_IN_SECONDS;
+				$hours = ( $end - $start ) / HOUR_IN_SECONDS;
 				if ( ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
 					return new WP_Error( 'bil_rental_rate', __( 'Velg en gyldig leietype og varighet i hele timer.', 'bjornevatn-il' ) );
 				}
@@ -480,7 +489,7 @@ final class BIL_WP_Rental {
 				),
 			)
 		);
-		$days = array();
+		$days     = array();
 		foreach ( $records as $record ) {
 			$start = (int) get_post_meta( $record->ID, '_bil_rental_start', true );
 			$end   = (int) get_post_meta( $record->ID, '_bil_rental_end', true );
@@ -1013,7 +1022,7 @@ final class BIL_WP_Rental {
 		$settings['rates']        = $rates;
 		$settings['product_id']   = $id;
 		$settings['buffer_hours'] = $buffer;
-		$result = self::with_calendar_lock(
+		$result                   = self::with_calendar_lock(
 			static function () use ( $settings ) {
 				update_option( 'bil_rental_settings', $settings, false );
 				return true;
