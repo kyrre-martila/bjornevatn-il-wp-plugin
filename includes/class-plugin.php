@@ -39,6 +39,7 @@ final class BIL_WP_Plugin {
 			BIL_WP_Season_Checkout::register();
 			BIL_WP_Paid_Season_Orders::register();
 			BIL_WP_Ticket_Account::register();
+			add_filter( 'woocommerce_get_query_vars', array( BIL_WP_Rental::class, 'account_query_vars' ) );
 			BIL_WP_Ticket_Email::register();
 			BIL_WP_Order_Documents::register();
 			BIL_WP_Scanner_Page::register();
