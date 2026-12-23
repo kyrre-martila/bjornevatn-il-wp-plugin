@@ -240,10 +240,7 @@ final class BIL_WP_Rental {
 		if ( ! is_string( $value ) && ! is_int( $value ) ) {
 			return null;
 		}
-		$result = filter_var( $value, FILTER_VALIDATE_INT, array( 'options' => array(
-			'min_range' => 0,
-			'max_range' => $max,
-		) ) );
+		$result = filter_var( $value, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0, 'max_range' => $max ) ) );
 		return false === $result ? null : $result;
 	}
 
@@ -396,12 +393,15 @@ final class BIL_WP_Rental {
 				}
 				$customer = get_current_user_id();
 				$price    = (int) $rate['price_ore'] * ( 'hourly' === $rate['mode'] ? (int) $hours : 1 );
-				$id       = wp_insert_post( array(
-					'post_type'   => self::TYPE,
-					'post_status' => 'draft',
-					'post_title'  => $rate['name'],
-					'post_author' => $customer,
-				), true );
+				$id       = wp_insert_post(
+					array(
+						'post_type'   => self::TYPE,
+						'post_status' => 'draft',
+						'post_title'  => $rate['name'],
+						'post_author' => $customer,
+					),
+					true
+				);
 				if ( is_wp_error( $id ) || ! $id ) {
 					return new WP_Error( 'bil_rental_write', __( 'Kunne ikke lagre forespørselen.', 'bjornevatn-il' ) );
 				}
@@ -418,10 +418,13 @@ final class BIL_WP_Rental {
 						return new WP_Error( 'bil_rental_write', __( 'Kunne ikke lagre forespørselen.', 'bjornevatn-il' ) );
 					}
 				}
-				$saved = wp_update_post( array(
-					'ID'          => $id,
-					'post_status' => 'bil_r_requested',
-				), true );
+				$saved = wp_update_post(
+					array(
+						'ID'          => $id,
+						'post_status' => 'bil_r_requested',
+					),
+					true
+				);
 				if ( is_wp_error( $saved ) || ! $saved || 'bil_r_requested' !== get_post_status( $id ) ) {
 					wp_delete_post( $id, true );
 					return new WP_Error( 'bil_rental_write', __( 'Kunne ikke lagre forespørselen.', 'bjornevatn-il' ) );
@@ -768,11 +771,11 @@ final class BIL_WP_Rental {
 		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
 			wp_die( esc_html__( 'Bruk skjemaet.', 'bjornevatn-il' ), '', array( 'response' => 405 ) );
 		}
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- ID validated before record-specific nonce.
 		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
 		check_admin_referer( 'bil_cancel_manual_rental_' . $id );
 		$payment_checked = isset( $_POST['payment_checked'] ) && is_string( $_POST['payment_checked'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['payment_checked'] ) );
-		$result = self::with_calendar_lock(
+		$result          = self::with_calendar_lock(
 			static function () use ( $id, $payment_checked ) {
 				if ( ! $id ) {
 					return new WP_Error( 'bil_rental_invalid', __( 'Ugyldig utleie.', 'bjornevatn-il' ) );
@@ -791,10 +794,13 @@ final class BIL_WP_Rental {
 				} elseif ( ! self::is_manual( $record ) ) {
 					return new WP_Error( 'bil_rental_invalid', __( 'Perioden kan ikke frigjøres her.', 'bjornevatn-il' ) );
 				}
-				return wp_update_post( array(
-					'ID'          => $id,
-					'post_status' => 'bil_r_cancelled',
-				), true );
+				return wp_update_post(
+					array(
+						'ID'          => $id,
+						'post_status' => 'bil_r_cancelled',
+					),
+					true
+				);
 			}
 		);
 		if ( is_wp_error( $result ) || ! $result ) {
@@ -856,11 +862,14 @@ final class BIL_WP_Rental {
 					return is_wp_error( $available ) ? $available : new WP_Error( 'bil_rental_overlap', __( 'Perioden er ikke ledig.', 'bjornevatn-il' ) );
 				}
 				// Stage as draft until all required metadata has been persisted.
-				$id = wp_insert_post( array(
-					'post_type'   => self::TYPE,
-					'post_status' => 'draft',
-					'post_title'  => $title,
-				), true );
+				$id = wp_insert_post(
+					array(
+						'post_type'   => self::TYPE,
+						'post_status' => 'draft',
+						'post_title'  => $title,
+					),
+					true
+				);
 				if ( is_wp_error( $id ) || ! $id ) {
 					return new WP_Error( 'bil_rental_write', __( 'Kunne ikke registrere utleien.', 'bjornevatn-il' ) );
 				}
@@ -874,10 +883,13 @@ final class BIL_WP_Rental {
 						return new WP_Error( 'bil_rental_write', __( 'Kunne ikke lagre utleien.', 'bjornevatn-il' ) );
 					}
 				}
-				$saved = wp_update_post( array(
-					'ID'          => $id,
-					'post_status' => $kind,
-				), true );
+				$saved = wp_update_post(
+					array(
+						'ID'          => $id,
+						'post_status' => $kind,
+					),
+					true
+				);
 				if ( is_wp_error( $saved ) || ! $saved || $kind !== get_post_status( $id ) ) {
 					wp_delete_post( $id, true );
 					return new WP_Error( 'bil_rental_write', __( 'Kunne ikke bekrefte utleien.', 'bjornevatn-il' ) );
@@ -996,8 +1008,8 @@ final class BIL_WP_Rental {
 		if ( null === $rates ) {
 			wp_die( esc_html__( 'Kontroller leietyper, varighet og priser.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
-		$settings['rates'] = $rates;
-		$settings['product_id'] = $id;
+		$settings['rates']        = $rates;
+		$settings['product_id']   = $id;
 		$settings['buffer_hours'] = $buffer;
 		$result = self::with_calendar_lock(
 			static function () use ( $settings ) {
@@ -1075,18 +1087,18 @@ final class BIL_WP_Rental {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read uncached reservation intervals and detect malformed records.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-			'SELECT p.ID, p.post_status, s.meta_value AS starts, e.meta_value AS ends FROM %i p LEFT JOIN %i s ON s.post_id = p.ID AND s.meta_key = %s LEFT JOIN %i e ON e.post_id = p.ID AND e.meta_key = %s WHERE p.post_type = %s AND p.post_status IN (%s, %s, %s, %s) AND p.ID <> %d',
-			$wpdb->posts,
-			$wpdb->postmeta,
-			'_bil_rental_start',
-			$wpdb->postmeta,
-			'_bil_rental_end',
-			self::TYPE,
-			'bil_r_unpaid',
-			'bil_r_confirmed',
-			'bil_r_blocked',
-			'bil_r_completed',
-			$exclude_id
+				'SELECT p.ID, p.post_status, s.meta_value AS starts, e.meta_value AS ends FROM %i p LEFT JOIN %i s ON s.post_id = p.ID AND s.meta_key = %s LEFT JOIN %i e ON e.post_id = p.ID AND e.meta_key = %s WHERE p.post_type = %s AND p.post_status IN (%s, %s, %s, %s) AND p.ID <> %d',
+				$wpdb->posts,
+				$wpdb->postmeta,
+				'_bil_rental_start',
+				$wpdb->postmeta,
+				'_bil_rental_end',
+				self::TYPE,
+				'bil_r_unpaid',
+				'bil_r_confirmed',
+				'bil_r_blocked',
+				'bil_r_completed',
+				$exclude_id
 			),
 			ARRAY_A
 		);
