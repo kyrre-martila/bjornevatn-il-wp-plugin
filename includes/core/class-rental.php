@@ -38,6 +38,9 @@ final class BIL_WP_Rental {
 			)
 		);
 		self::register_fields();
+		add_action( 'woocommerce_payment_complete', array( self::class, 'confirm_paid_order' ) );
+		add_action( 'woocommerce_order_status_processing', array( self::class, 'confirm_paid_order' ) );
+		add_action( 'woocommerce_order_status_completed', array( self::class, 'confirm_paid_order' ) );
 		add_action( 'admin_menu', array( self::class, 'settings_menu' ) );
 		add_action( 'admin_post_bil_save_rental_settings', array( self::class, 'save_settings' ) );
 		add_action( 'admin_post_bil_create_rental', array( self::class, 'create_handler' ) );
@@ -520,6 +523,58 @@ final class BIL_WP_Rental {
 			// Keep the reservation blocked for manual reconciliation; never create a second payable order.
 			wc_get_logger()->error( 'Rental order creation failed for rental ' . $id, array( 'source' => 'bil-rental' ) );
 			return $error;
+		}
+	}
+
+	/** Confirm only a paid, mutually linked order with the agreed customer and amount. */
+	public static function confirm_paid_order( int $order_id ): void {
+		if ( ! BIL_WP_Installer::ready() || ! function_exists( 'wc_get_order' ) ) {
+			return;
+		}
+		$order = wc_get_order( $order_id );
+		if ( ! $order || ! $order->get_meta( '_bil_rental_id' ) ) {
+			return;
+		}
+		$result = self::with_calendar_lock(
+			static function () use ( $order_id ) {
+				$order = wc_get_order( $order_id );
+				if ( ! $order || ! $order->is_paid() || ! $order->get_date_paid() ) {
+					return true;
+				}
+				$id = self::integer( $order->get_meta( '_bil_rental_id' ), PHP_INT_MAX );
+				if ( ! $id ) {
+					return new WP_Error( 'bil_rental_payment_link' );
+				}
+				clean_post_cache( $id );
+				$record = get_post( $id );
+				if ( ! $record instanceof WP_Post || self::TYPE !== $record->post_type ||
+					$order_id !== (int) get_post_meta( $id, '_bil_rental_order_id', true ) ||
+					$order->get_customer_id() !== (int) get_post_meta( $id, '_bil_rental_customer_id', true ) ||
+					'NOK' !== $order->get_currency() ||
+					(int) round( (float) $order->get_total() * 100 ) !== (int) get_post_meta( $id, '_bil_rental_price_ore', true ) ) {
+					return new WP_Error( 'bil_rental_payment_link' );
+				}
+				if ( in_array( $record->post_status, array( 'bil_r_confirmed', 'bil_r_completed' ), true ) ) {
+					return true;
+				}
+				if ( 'bil_r_unpaid' !== $record->post_status ) {
+					return new WP_Error( 'bil_rental_payment_status' );
+				}
+				$saved = wp_update_post(
+					array(
+						'ID'          => $id,
+						'post_status' => 'bil_r_confirmed',
+					),
+					true
+				);
+				if ( is_wp_error( $saved ) || ! $saved || 'bil_r_confirmed' !== get_post_status( $id ) ) {
+					return new WP_Error( 'bil_rental_payment_write' );
+				}
+				return true;
+			}
+		);
+		if ( is_wp_error( $result ) ) {
+			wc_get_logger()->error( 'Rental payment reconciliation required for order ' . $order_id . ': ' . $result->get_error_code(), array( 'source' => 'bil-rental' ) );
 		}
 	}
 
