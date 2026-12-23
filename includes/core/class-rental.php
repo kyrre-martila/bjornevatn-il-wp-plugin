@@ -231,7 +231,7 @@ final class BIL_WP_Rental {
 		$product = wc_get_product( $id );
 		return $product instanceof WC_Product && $product->is_type( 'simple' ) &&
 			$product->is_virtual() && ! $product->is_downloadable() &&
-			'hidden' === $product->get_catalog_visibility();
+			'hidden' === $product->get_catalog_visibility() && $product->is_sold_individually();
 	}
 
 	/** Validate integers without accepting fractional or negative values. */
@@ -340,6 +340,7 @@ final class BIL_WP_Rental {
 		} elseif ( ! is_wp_error( self::calendar_intervals() ) ) {
 			echo '<form class="bil-rental-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_request_rental">';
 			wp_nonce_field( 'bil_request_rental' );
+			echo '<input type="hidden" name="rate_version" value="' . esc_attr( self::rate_version( $settings ) ) . '">';
 			echo '<p class="bil-rental-form__field"><label>' . esc_html__( 'Leietype', 'bjornevatn-il' ) . ' <select name="rate" required>';
 			foreach ( $rates as $index => $rate ) {
 				echo '<option value="' . esc_attr( (string) $index ) . '">' . esc_html( $rate['name'] . ' – ' . number_format_i18n( $rate['price_ore'] / 100, 0 ) . ' kr' . ( 'hourly' === $rate['mode'] ? '/time' : ' / ' . $rate['hours'] . ' t' ) ) . '</option>';
@@ -357,11 +358,17 @@ final class BIL_WP_Rental {
 		return (string) ob_get_clean();
 	}
 
+	/** Bind the displayed quote to the current product and rate configuration. */
+	private static function rate_version( array $settings ): string {
+		return hash( 'sha256', (string) wp_json_encode( array( $settings['product_id'] ?? 0, $settings['rates'] ?? array() ) ) );
+	}
+
 	public static function request_handler(): void {
 		if ( ! is_user_logged_in() || ! BIL_WP_Installer::ready() || 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
 			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
 		}
 		check_admin_referer( 'bil_request_rental' );
+		$version = isset( $_POST['rate_version'] ) && is_string( $_POST['rate_version'] ) ? sanitize_text_field( wp_unslash( $_POST['rate_version'] ) ) : '';
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
 		$index = self::integer( wp_unslash( $_POST['rate'] ?? '' ), 19 );
 		$start = isset( $_POST['start'] ) && is_string( $_POST['start'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : null;
@@ -371,10 +378,13 @@ final class BIL_WP_Rental {
 			wp_die( esc_html__( 'Kontroller leieperioden og formålet.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
 		$result = self::with_calendar_lock(
-			static function () use ( $index, $start, $end, $note ) {
+			static function () use ( $index, $start, $end, $note, $version ) {
 				$settings = self::settings();
 				$product  = (int) ( $settings['product_id'] ?? 0 );
 				$rate     = $settings['rates'][ $index ] ?? null;
+				if ( ! hash_equals( self::rate_version( $settings ), $version ) ) {
+					return new WP_Error( 'bil_rental_quote_changed', __( 'Prisene er endret. Last inn skjemaet på nytt.', 'bjornevatn-il' ) );
+				}
 				$hours    = ( $end - $start ) / HOUR_IN_SECONDS;
 				if ( ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
 					return new WP_Error( 'bil_rental_rate', __( 'Velg en gyldig leietype og varighet i hele timer.', 'bjornevatn-il' ) );
