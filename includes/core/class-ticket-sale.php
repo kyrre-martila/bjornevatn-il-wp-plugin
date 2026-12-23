@@ -42,7 +42,7 @@ final class BIL_WP_Ticket_Sale {
 
 	/** Require an existing simple WooCommerce product when choosing a product. */
 	public static function is_season_product_candidate( int $id ): bool {
-		if ( $id <= 0 || ! function_exists( 'wc_get_product' ) ) {
+		if ( $id <= 0 || ! function_exists( 'wc_get_product' ) || BIL_WP_Rental::is_rental_product( $id ) ) {
 			return false;
 		}
 		$product = wc_get_product( $id );
