@@ -38,6 +38,10 @@ final class BIL_WP_Rental {
 			)
 		);
 		self::register_fields();
+		// Cart and Store API must never sell a rental without an approved booking.
+		add_filter( 'woocommerce_is_purchasable', array( self::class, 'cart_purchasable' ), PHP_INT_MAX, 2 );
+		add_filter( 'woocommerce_add_to_cart_validation', array( self::class, 'validate_cart_add' ), PHP_INT_MAX, 3 );
+		add_action( 'woocommerce_check_cart_items', array( self::class, 'validate_cart_items' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_get_query_vars', array( self::class, 'account_query_vars' ) );
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'account_menu' ), 20 );
 		add_action( 'woocommerce_account_bil-rentals_endpoint', array( self::class, 'render_account' ) );
@@ -184,6 +188,35 @@ final class BIL_WP_Rental {
 	public static function settings(): array {
 		$value = get_option( 'bil_rental_settings', array() );
 		return is_array( $value ) ? $value : array();
+	}
+
+	/** The reserved product is payable only through a linked WooCommerce order. */
+	public static function is_rental_product( int $id ): bool {
+		$settings = self::settings();
+		return $id > 0 && $id === (int) ( $settings['product_id'] ?? 0 );
+	}
+
+	/** WooCommerce applies purchasability to classic carts and Store API carts. */
+	public static function cart_purchasable( bool $purchasable, WC_Product $product ): bool {
+		return $purchasable && ! self::is_rental_product( $product->get_id() );
+	}
+
+	/** Reject direct classic/Store API add-to-cart requests, including custom buttons. */
+	public static function validate_cart_add( bool $valid, int $product_id, int $quantity ): bool {
+		return $valid && ! self::is_rental_product( $product_id );
+	}
+
+	/** Fail checkout if an older cart session still contains the reserved product. */
+	public static function validate_cart_items(): void {
+		if ( ! function_exists( 'WC' ) || ! WC()->cart ) {
+			return;
+		}
+		foreach ( WC()->cart->get_cart() as $item ) {
+			if ( self::is_rental_product( (int) ( $item['product_id'] ?? 0 ) ) ) {
+				wc_add_notice( __( 'Utleie må bestilles og godkjennes før betaling.', 'bjornevatn-il' ), 'error' );
+				return;
+			}
+		}
 	}
 
 	/** Accept only a distinct, hidden, virtual simple product. Zero unsets the binding. */
