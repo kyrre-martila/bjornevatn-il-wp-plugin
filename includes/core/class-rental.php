@@ -468,7 +468,7 @@ final class BIL_WP_Rental {
 							break;
 						}
 						$ends[] = $to;
-						$url = add_query_arg(
+						$url    = add_query_arg(
 							array(
 								'bil_start' => $start,
 								'bil_end'   => $to,
