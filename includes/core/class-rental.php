@@ -322,18 +322,18 @@ final class BIL_WP_Rental {
 					}
 				}
 				$state = $day < $today ? 'past' : ( is_wp_error( $intervals ) ? 'unknown' : ( $occupied ? 'partial' : 'available' ) );
-				if ( 'partial' === $state ) {
+				if ( in_array( $state, array( 'partial', 'available' ), true ) ) {
 					$free = false;
 					foreach ( $rates as $rate ) {
 						for ( $hour = 0; $hour < 24; ++$hour ) {
 							$slot = self::local_time( $day->format( 'Y-m-d' ) . sprintf( 'T%02d:00', $hour ) );
-							if ( null !== $slot && $slot > time() && self::period_free( $slot, $slot + (int) $rate['hours'] * HOUR_IN_SECONDS, $intervals ) ) {
+							if ( null !== $slot && $slot > time() && self::rate_allows_start( $rate, $slot ) && self::period_free( $slot, $slot + (int) $rate['hours'] * HOUR_IN_SECONDS, $intervals ) ) {
 								$free = true;
 								break 2;
 							}
 						}
 					}
-					$state = $free ? 'partial' : 'occupied';
+					$state = $free ? $state : 'occupied';
 				}
 				$labels = array( 'past' => __( 'Passert', 'bjornevatn-il' ), 'unknown' => __( 'Ukjent', 'bjornevatn-il' ), 'partial' => __( 'Delvis ledig', 'bjornevatn-il' ), 'available' => __( 'Ledig', 'bjornevatn-il' ), 'occupied' => __( 'Opptatt', 'bjornevatn-il' ) );
 				echo '<td class="bil-rental-calendar__day bil-rental-calendar__day--' . esc_attr( $state ) . '">';
@@ -405,7 +405,7 @@ final class BIL_WP_Rental {
 			$duration = 'fixed' === $rate['mode'] ? (int) $rate['hours'] : 1;
 			for ( $hour = 0; $hour < 24; ++$hour ) {
 				$from = self::local_time( $date . sprintf( 'T%02d:00', $hour ) );
-				if ( null === $from || $from <= time() ) {
+				if ( null === $from || $from <= time() || ! self::rate_allows_start( $rate, $from ) ) {
 					continue;
 				}
 				$to = $from + $duration * HOUR_IN_SECONDS;
@@ -484,6 +484,13 @@ final class BIL_WP_Rental {
 		}
 		echo '</div>';
 		return (string) ob_get_clean();
+	}
+
+	public static function rate_allows_start( array $rate, int $start ): bool {
+		$hour = (int) wp_date( 'G', $start );
+		return in_array( (int) wp_date( 'N', $start ), $rate['days'] ?? range( 1, 7 ), true )
+			&& $hour >= ( $rate['first_hour'] ?? 0 ) && $hour <= ( $rate['last_hour'] ?? 23 )
+			&& '00:00' === wp_date( 'i:s', $start );
 	}
 
 	private static function period_free( int $start, int $end, array $intervals ): bool {
@@ -567,7 +574,7 @@ final class BIL_WP_Rental {
 			$settings = self::settings();
 			$rate = $settings['rates'][ $index ] ?? null;
 			$hours = ( $end - $start ) / HOUR_IN_SECONDS;
-			if ( $start <= time() || '00:00' !== wp_date( 'i:s', $start ) || '00:00' !== wp_date( 'i:s', $end ) || ! is_array( $rate ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
+			if ( $start <= time() || '00:00' !== wp_date( 'i:s', $start ) || '00:00' !== wp_date( 'i:s', $end ) || ! is_array( $rate ) || ! self::rate_allows_start( $rate, $start ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
 				return false;
 			}
 			$holds = self::active_holds();
@@ -629,7 +636,7 @@ final class BIL_WP_Rental {
 					return new WP_Error( 'bil_rental_quote_changed', __( 'Prisene er endret. Last inn skjemaet på nytt.', 'bjornevatn-il' ) );
 				}
 				$hours = ( $end - $start ) / HOUR_IN_SECONDS;
-				if ( ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
+				if ( ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || ! self::rate_allows_start( $rate, $start ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
 					return new WP_Error( 'bil_rental_rate', __( 'Velg en gyldig leietype og varighet i hele timer.', 'bjornevatn-il' ) );
 				}
 				$holds = self::active_holds();
@@ -679,7 +686,7 @@ final class BIL_WP_Rental {
 					wp_delete_post( $id, true );
 					return new WP_Error( 'bil_rental_write', __( 'Kunne ikke lagre forespørselen.', 'bjornevatn-il' ) );
 				}
-				unset( $holds[ $key ] );
+				unset( $holds[ self::hold_key() ] );
 				update_option( 'bil_rental_holds', $holds, false );
 				return $id;
 			}
@@ -1216,7 +1223,30 @@ final class BIL_WP_Rental {
 				null === $hours || null === $price || $price <= 0 || ( 'fixed' === $mode && $hours <= 0 ) ) {
 				return null;
 			}
+			$days = $row['days'] ?? array( 1, 2, 3, 4, 5, 6, 7 );
+			if ( is_array( $days ) ) {
+				$days = array_filter( $days, static function ( $day ) { return '' !== $day; } );
+			}
+			if ( ! is_array( $days ) || ! $days || count( $days ) > 7 ) {
+				return null;
+			}
+			$normalized_days = array();
+			foreach ( $days as $day ) {
+				$day = self::integer( $day, 7 );
+				if ( null === $day || 0 === $day ) {
+					return null;
+				}
+				$normalized_days[] = $day;
+			}
+			$first_hour = self::integer( $row['first_hour'] ?? 0, 23 );
+			$last_hour = self::integer( $row['last_hour'] ?? 23, 23 );
+			if ( null === $first_hour || null === $last_hour || $first_hour > $last_hour ) {
+				return null;
+			}
 			$rates[] = array(
+				'days' => array_values( array_unique( $normalized_days ) ),
+				'first_hour' => $first_hour,
+				'last_hour' => $last_hour,
 				'name'      => $name,
 				'mode'      => $mode,
 				'hours'     => 'hourly' === $mode ? 1 : $hours,
@@ -1229,7 +1259,7 @@ final class BIL_WP_Rental {
 	private static function rate_fields( array $rates ): void {
 		echo '<h2>' . esc_html__( 'Leietyper og priser', 'bjornevatn-il' ) . '</h2>';
 		echo '<p>' . esc_html__( 'Fyll inn navn, prismodell, varighet og pris i hele kroner. Tomt navn fjerner leietypen. Ved timeleie gjelder prisen per time.', 'bjornevatn-il' ) . '</p>';
-		echo '<table class="widefat"><thead><tr><th>' . esc_html__( 'Navn', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Prismodell', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Timer', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Pris (kr)', 'bjornevatn-il' ) . '</th></tr></thead><tbody>';
+		echo '<table class="widefat"><thead><tr><th>' . esc_html__( 'Navn', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Prismodell', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Timer', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Pris (kr)', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Tillatte startdager og starttimer', 'bjornevatn-il' ) . '</th></tr></thead><tbody>';
 		$count = min( 20, max( 5, count( $rates ) + 1 ) );
 		for ( $i = 0; $i < $count; ++$i ) {
 			$rate   = $rates[ $i ] ?? array();
@@ -1237,7 +1267,12 @@ final class BIL_WP_Rental {
 			echo '<tr><td><input aria-label="' . esc_attr__( 'Navn', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[name]' ) . '" maxlength="120" value="' . esc_attr( $rate['name'] ?? '' ) . '"></td>';
 			echo '<td><select aria-label="' . esc_attr__( 'Prismodell', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[mode]' ) . '"><option value="fixed"' . selected( $rate['mode'] ?? 'fixed', 'fixed', false ) . '>' . esc_html__( 'Fastpris', 'bjornevatn-il' ) . '</option><option value="hourly"' . selected( $rate['mode'] ?? '', 'hourly', false ) . '>' . esc_html__( 'Timepris', 'bjornevatn-il' ) . '</option></select></td>';
 			echo '<td><input aria-label="' . esc_attr__( 'Timer', 'bjornevatn-il' ) . '" type="number" min="0" max="168" name="' . esc_attr( $prefix . '[hours]' ) . '" value="' . esc_attr( (string) ( $rate['hours'] ?? 1 ) ) . '"></td>';
-			echo '<td><input aria-label="' . esc_attr__( 'Pris i kroner', 'bjornevatn-il' ) . '" type="number" min="0" max="1000000" name="' . esc_attr( $prefix . '[price]' ) . '" value="' . esc_attr( (string) ( ( $rate['price_ore'] ?? 0 ) / 100 ) ) . '"></td></tr>';
+			echo '<td><input aria-label="' . esc_attr__( 'Pris i kroner', 'bjornevatn-il' ) . '" type="number" min="0" max="1000000" name="' . esc_attr( $prefix . '[price]' ) . '" value="' . esc_attr( (string) ( ( $rate['price_ore'] ?? 0 ) / 100 ) ) . '"></td><td>';
+			echo '<input type="hidden" name="' . esc_attr( $prefix . '[days][]' ) . '" value="">';
+			foreach ( array( 1 => 'Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn' ) as $day => $label ) {
+				echo '<label><input type="checkbox" name="' . esc_attr( $prefix . '[days][]' ) . '" value="' . esc_attr( (string) $day ) . '"' . checked( in_array( $day, $rate['days'] ?? range( 1, 7 ), true ), true, false ) . '>' . esc_html( $label ) . '</label> ';
+			}
+			echo '<p><label>' . esc_html__( 'Fra time', 'bjornevatn-il' ) . ' <input type="number" min="0" max="23" name="' . esc_attr( $prefix . '[first_hour]' ) . '" value="' . esc_attr( (string) ( $rate['first_hour'] ?? 0 ) ) . '"></label> <label>' . esc_html__( 'Til og med time', 'bjornevatn-il' ) . ' <input type="number" min="0" max="23" name="' . esc_attr( $prefix . '[last_hour]' ) . '" value="' . esc_attr( (string) ( $rate['last_hour'] ?? 23 ) ) . '"></label></p></td></tr>';
 		}
 		echo '</tbody></table>';
 	}
