@@ -45,6 +45,7 @@ final class BIL_WP_Rental {
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'account_menu' ), 20 );
 		add_action( 'woocommerce_account_bil-rentals_endpoint', array( self::class, 'render_account' ) );
 		add_action( 'template_redirect', array( self::class, 'account_no_cache' ), 0 );
+		add_action( 'template_redirect', array( self::class, 'booking_no_cache' ), 0 );
 		add_filter( 'woocommerce_valid_order_statuses_for_payment', array( self::class, 'payment_statuses' ), 10, 2 );
 		add_action( 'woocommerce_payment_complete', array( self::class, 'confirm_paid_order' ) );
 		add_action( 'woocommerce_order_status_processing', array( self::class, 'confirm_paid_order' ) );
@@ -260,7 +261,7 @@ final class BIL_WP_Rental {
 
 	/** Public output contains only availability, never booking records or customer data. */
 	public static function calendar_shortcode(): string {
-		wp_enqueue_script( 'bil-rental', plugins_url( '../../assets/js/bil-rental.js', __FILE__ ), array(), BIL_WP_VERSION, true );
+		wp_enqueue_script( 'bil-rental', plugins_url( 'assets/js/bil-rental.js', BIL_WP_FILE ), array(), BIL_WP_VERSION, true );
 		if ( ! BIL_WP_Installer::ready() ) {
 			return '';
 		}
@@ -356,6 +357,17 @@ final class BIL_WP_Rental {
 	}
 
 	/** Independently placeable form; Etch owns layout and visual styles. */
+	public static function booking_no_cache(): void {
+		// Booking selections and browser-specific hold state must not be shared by caches.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only cache policy.
+		if ( isset( $_GET['bil_month'] ) || isset( $_GET['bil_day'] ) || isset( $_COOKIE['bil_rental_hold'] ) ) {
+			if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+				define( 'DONOTCACHEPAGE', true );
+			}
+			nocache_headers();
+		}
+	}
+
 	public static function form_shortcode(): string {
 		if ( ! BIL_WP_Installer::ready() ) {
 			return '';
@@ -580,8 +592,10 @@ final class BIL_WP_Rental {
 		if ( true !== $result ) {
 			wp_die( esc_html__( 'Perioden er ikke tilgjengelig, eller du har allerede en aktiv reservasjon.', 'bjornevatn-il' ), '', array( 'response' => 409 ) );
 		}
-		if ( '' !== $token ) {
-			setcookie( 'bil_rental_hold', $token, array( 'expires' => time() + 30 * MINUTE_IN_SECONDS, 'path' => '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax' ) );
+		$hold = self::active_holds()[ $key ] ?? null;
+		if ( is_array( $hold ) ) {
+			$token = '' !== $token ? $token : sanitize_text_field( wp_unslash( $_COOKIE['bil_rental_hold'] ) );
+			setcookie( 'bil_rental_hold', $token, array( 'expires' => $hold['expires'], 'path' => '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax' ) );
 		}
 		wp_safe_redirect( $return );
 		exit;
