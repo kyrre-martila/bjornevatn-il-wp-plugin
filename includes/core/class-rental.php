@@ -557,6 +557,21 @@ final class BIL_WP_Rental {
 		} );
 	}
 
+	public static function rate_allows_period( array $rate, int $start, int $end ): bool {
+		if ( $end <= $start || ! self::rate_allows_start( $rate, $start ) || '00:00' !== wp_date( 'i:s', $end ) ) {
+			return false;
+		}
+		$hours = ( $end - $start ) / HOUR_IN_SECONDS;
+		if ( $hours > 168 || floor( $hours ) !== (float) $hours ) {
+			return false;
+		}
+		if ( 'fixed' === $rate['mode'] ) {
+			return (float) $hours === (float) $rate['hours'];
+		}
+		$midnight = ( new DateTimeImmutable( '@' . $start ) )->setTimezone( wp_timezone() )->setTime( 0, 0 )->modify( '+1 day' );
+		return $end <= $midnight->getTimestamp();
+	}
+
 	private static function matches_hold( $hold, int $start, int $end, int $rate, string $version ): bool {
 		return is_array( $hold ) && $hold['expires'] > time() && $hold['start'] === $start && $hold['end'] === $end && $hold['rate'] === $rate && hash_equals( $hold['version'], $version );
 	}
@@ -573,7 +588,7 @@ final class BIL_WP_Rental {
 		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$version = isset( $_POST['version'] ) && is_string( $_POST['version'] ) ? sanitize_text_field( wp_unslash( $_POST['version'] ) ) : '';
 		$return = isset( $_POST['return'] ) && is_string( $_POST['return'] ) ? wp_validate_redirect( esc_url_raw( wp_unslash( $_POST['return'] ) ), home_url( '/' ) ) : home_url( '/' );
-		if ( null === $start || null === $end || null === $index || $start <= time() || $end <= $start || $start >= current_datetime()->modify( '+25 months' )->getTimestamp() ) {
+		if ( null === $start || null === $end || null === $index || $start <= time() || $end <= $start || $start >= current_datetime()->modify( 'first day of this month' )->setTime( 0, 0 )->modify( '+25 months' )->getTimestamp() ) {
 			wp_die( esc_html__( 'Ugyldig leieperiode.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
 		$key = self::hold_key();
@@ -583,10 +598,12 @@ final class BIL_WP_Rental {
 			$key = hash( 'sha256', $token );
 		}
 		$result = self::with_calendar_lock( static function () use ( $key, $start, $end, $index, $version, $return ) {
+			wp_cache_delete( 'bil_rental_settings', 'options' );
+			wp_cache_delete( 'alloptions', 'options' );
 			$settings = self::settings();
 			$rate = $settings['rates'][ $index ] ?? null;
 			$hours = ( $end - $start ) / HOUR_IN_SECONDS;
-			if ( $start <= time() || '00:00' !== wp_date( 'i:s', $start ) || '00:00' !== wp_date( 'i:s', $end ) || ! is_array( $rate ) || ! self::rate_allows_start( $rate, $start ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
+			if ( $start <= time() || '00:00' !== wp_date( 'i:s', $start ) || '00:00' !== wp_date( 'i:s', $end ) || ! is_array( $rate ) || ! self::rate_allows_period( $rate, $start, $end ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
 				return false;
 			}
 			$holds = self::active_holds();
@@ -642,6 +659,8 @@ final class BIL_WP_Rental {
 		}
 		$result = self::with_calendar_lock(
 			static function () use ( $index, $start, $end, $note, $version ) {
+				wp_cache_delete( 'bil_rental_settings', 'options' );
+				wp_cache_delete( 'alloptions', 'options' );
 				$settings = self::settings();
 				$product  = (int) ( $settings['product_id'] ?? 0 );
 				$rate     = $settings['rates'][ $index ] ?? null;
@@ -649,7 +668,7 @@ final class BIL_WP_Rental {
 					return new WP_Error( 'bil_rental_quote_changed', __( 'Prisene er endret. Last inn skjemaet på nytt.', 'bjornevatn-il' ) );
 				}
 				$hours = ( $end - $start ) / HOUR_IN_SECONDS;
-				if ( ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || ! self::rate_allows_start( $rate, $start ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
+				if ( ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || ! self::rate_allows_period( $rate, $start, $end ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
 					return new WP_Error( 'bil_rental_rate', __( 'Velg en gyldig leietype og varighet i hele timer.', 'bjornevatn-il' ) );
 				}
 				$holds = self::active_holds();
