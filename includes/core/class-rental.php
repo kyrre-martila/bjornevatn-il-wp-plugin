@@ -478,7 +478,7 @@ final class BIL_WP_Rental {
 					} else {
 						echo '<form class="bil-rental-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_request_rental">';
 						wp_nonce_field( 'bil_request_rental' );
-						foreach ( array( 'rate_version' => self::rate_version( $settings ), 'rate' => $index, 'start' => wp_date( 'Y-m-d\\TH:i', $start ), 'end' => wp_date( 'Y-m-d\\TH:i', $end ) ) as $key => $value ) {
+						foreach ( array( 'rate_version' => self::rate_version( $settings ), 'rate' => $index, 'start' => $start, 'end' => $end ) as $key => $value ) {
 							echo '<input type="hidden" name="' . esc_attr( $key ) . '" value="' . esc_attr( (string) $value ) . '">';
 						}
 						echo '<p class="bil-rental-form__field"><label>' . esc_html__( 'Formål og merknader', 'bjornevatn-il' ) . '<textarea name="note" required maxlength="2000"></textarea></label></p><p>' . esc_html__( 'Dette er en forespørsel, ikke en bekreftet reservasjon.', 'bjornevatn-il' ) . '</p><button class="bil-rental-form__submit" type="submit">' . esc_html__( 'Send leieforespørsel', 'bjornevatn-il' ) . '</button></form>';
@@ -552,9 +552,12 @@ final class BIL_WP_Rental {
 		wp_cache_delete( 'bil_rental_holds', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
 		$holds = get_option( 'bil_rental_holds', array() );
-		return array_filter( is_array( $holds ) ? $holds : array(), static function ( $hold ) {
-			return $hold['expires'] > time();
-		} );
+		return array_filter(
+			is_array( $holds ) ? $holds : array(),
+			static function ( $hold ) {
+				return $hold['expires'] > time();
+			}
+		);
 	}
 
 	public static function rate_allows_period( array $rate, int $start, int $end ): bool {
@@ -650,8 +653,10 @@ final class BIL_WP_Rental {
 		$version = isset( $_POST['rate_version'] ) && is_string( $_POST['rate_version'] ) ? sanitize_text_field( wp_unslash( $_POST['rate_version'] ) ) : '';
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
 		$index = self::integer( wp_unslash( $_POST['rate'] ?? '' ), 19 );
-		$start = isset( $_POST['start'] ) && is_string( $_POST['start'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : null;
-		$end   = isset( $_POST['end'] ) && is_string( $_POST['end'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['end'] ) ) ) : null;
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$start = self::integer( wp_unslash( $_POST['start'] ?? '' ), PHP_INT_MAX );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$end   = self::integer( wp_unslash( $_POST['end'] ?? '' ), PHP_INT_MAX );
 		$note  = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['note'] ) ) : '';
 		if ( null === $index || null === $start || null === $end || $start <= time() || $end <= $start || '' === $note || strlen( $note ) > 2000 ) {
 			wp_die( esc_html__( 'Kontroller leieperioden og formålet.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
