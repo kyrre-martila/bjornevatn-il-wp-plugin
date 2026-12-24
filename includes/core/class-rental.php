@@ -1380,15 +1380,15 @@ final class BIL_WP_Rental {
 	private static function rate_fields( array $rates ): void {
 		echo '<h2>' . esc_html__( 'Leietyper og priser', 'bjornevatn-il' ) . '</h2>';
 		echo '<p>' . esc_html__( 'Fyll inn navn, prismodell, varighet og pris i hele kroner. Tomt navn fjerner leietypen. Ved timeleie gjelder prisen per time.', 'bjornevatn-il' ) . '</p>';
-		echo '<table class="widefat"><thead><tr><th>' . esc_html__( 'Navn', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Prismodell', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Timer', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Pris (kr)', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Tillatte startdager og starttimer', 'bjornevatn-il' ) . '</th></tr></thead><tbody>';
+		echo '<div style="display:grid;gap:12px;max-width:760px">';
 		$count = min( 20, max( 5, count( $rates ) + 1 ) );
 		for ( $i = 0; $i < $count; ++$i ) {
 			$rate   = $rates[ $i ] ?? array();
 			$prefix = 'rates[' . $i . ']';
-			echo '<tr><td><input aria-label="' . esc_attr__( 'Navn', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[name]' ) . '" maxlength="120" value="' . esc_attr( $rate['name'] ?? '' ) . '"></td>';
-			echo '<td><select aria-label="' . esc_attr__( 'Prismodell', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[mode]' ) . '"><option value="fixed"' . selected( $rate['mode'] ?? 'fixed', 'fixed', false ) . '>' . esc_html__( 'Fastpris', 'bjornevatn-il' ) . '</option><option value="hourly"' . selected( $rate['mode'] ?? '', 'hourly', false ) . '>' . esc_html__( 'Timepris', 'bjornevatn-il' ) . '</option></select></td>';
-			echo '<td><input aria-label="' . esc_attr__( 'Timer', 'bjornevatn-il' ) . '" type="number" min="0" max="168" name="' . esc_attr( $prefix . '[hours]' ) . '" value="' . esc_attr( (string) ( $rate['hours'] ?? 1 ) ) . '"></td>';
-			echo '<td><input aria-label="' . esc_attr__( 'Pris i kroner', 'bjornevatn-il' ) . '" type="number" min="0" max="1000000" name="' . esc_attr( $prefix . '[price]' ) . '" value="' . esc_attr( (string) ( ( $rate['price_ore'] ?? 0 ) / 100 ) ) . '"></td><td>';
+			echo '<fieldset style="background:#fff;border:1px solid #c3c4c7;padding:16px;min-width:0"><legend>' . esc_html( $rate['name'] ?? __( 'Ny leietype', 'bjornevatn-il' ) ) . '</legend><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px"><label>' . esc_html__( 'Navn', 'bjornevatn-il' ) . '<br><input style="width:100%" aria-label="' . esc_attr__( 'Navn', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[name]' ) . '" maxlength="120" value="' . esc_attr( $rate['name'] ?? '' ) . '"></label>';
+			echo '<label>' . esc_html__( 'Prismodell', 'bjornevatn-il' ) . '<br><select style="width:100%" aria-label="' . esc_attr__( 'Prismodell', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[mode]' ) . '"><option value="fixed"' . selected( $rate['mode'] ?? 'fixed', 'fixed', false ) . '>' . esc_html__( 'Fastpris', 'bjornevatn-il' ) . '</option><option value="hourly"' . selected( $rate['mode'] ?? '', 'hourly', false ) . '>' . esc_html__( 'Timepris', 'bjornevatn-il' ) . '</option></select></label>';
+			echo '<label>' . esc_html__( 'Timer', 'bjornevatn-il' ) . '<br><input style="width:100%" aria-label="' . esc_attr__( 'Timer', 'bjornevatn-il' ) . '" type="number" min="0" max="168" name="' . esc_attr( $prefix . '[hours]' ) . '" value="' . esc_attr( (string) ( $rate['hours'] ?? 1 ) ) . '"></label>';
+			echo '<label>' . esc_html__( 'Pris (kr)', 'bjornevatn-il' ) . '<br><input style="width:100%" aria-label="' . esc_attr__( 'Pris i kroner', 'bjornevatn-il' ) . '" type="number" min="0" max="1000000" name="' . esc_attr( $prefix . '[price]' ) . '" value="' . esc_attr( (string) ( ( $rate['price_ore'] ?? 0 ) / 100 ) ) . '"></label></div><fieldset style="margin-top:16px"><legend>' . esc_html__( 'Tillatte startdager', 'bjornevatn-il' ) . '</legend><div style="display:flex;flex-wrap:wrap;gap:12px">';
 			echo '<input type="hidden" name="' . esc_attr( $prefix . '[days][]' ) . '" value="">';
 			foreach ( array(
 				1 => 'Man',
@@ -1401,9 +1401,9 @@ final class BIL_WP_Rental {
 			) as $day => $label ) {
 				echo '<label><input type="checkbox" name="' . esc_attr( $prefix . '[days][]' ) . '" value="' . esc_attr( (string) $day ) . '"' . checked( in_array( $day, $rate['days'] ?? range( 1, 7 ), true ), true, false ) . '>' . esc_html( $label ) . '</label> ';
 			}
-			echo '<p><label>' . esc_html__( 'Fra time', 'bjornevatn-il' ) . ' <input type="number" min="0" max="23" name="' . esc_attr( $prefix . '[first_hour]' ) . '" value="' . esc_attr( (string) ( $rate['first_hour'] ?? 0 ) ) . '"></label> <label>' . esc_html__( 'Til og med time', 'bjornevatn-il' ) . ' <input type="number" min="0" max="23" name="' . esc_attr( $prefix . '[last_hour]' ) . '" value="' . esc_attr( (string) ( $rate['last_hour'] ?? 23 ) ) . '"></label></p></td></tr>';
+			echo '</div></fieldset><p style="display:flex;flex-wrap:wrap;gap:12px"><label>' . esc_html__( 'Fra time', 'bjornevatn-il' ) . ' <input type="number" min="0" max="23" name="' . esc_attr( $prefix . '[first_hour]' ) . '" value="' . esc_attr( (string) ( $rate['first_hour'] ?? 0 ) ) . '"></label> <label>' . esc_html__( 'Til og med time', 'bjornevatn-il' ) . ' <input type="number" min="0" max="23" name="' . esc_attr( $prefix . '[last_hour]' ) . '" value="' . esc_attr( (string) ( $rate['last_hour'] ?? 23 ) ) . '"></label></p></fieldset>';
 		}
-		echo '</tbody></table>';
+		echo '</div>';
 	}
 
 	public static function save_settings(): void {
