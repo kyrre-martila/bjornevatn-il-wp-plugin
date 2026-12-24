@@ -19,6 +19,18 @@
         tick();
     }
     countdown();
+    function focusBooking(form) {
+        const target = form.querySelector('.bil-rental-summary, #bil-rental-end, #bil-rental-start') || form;
+        if (!target.matches('select')) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start' });
+    }
+    window.addEventListener('load', () => {
+        const form = document.querySelector('.bil-rental-form-wrap');
+        if (form && location.hash === '#bil-booking' && form.querySelector('.bil-rental-countdown')) {
+            focusBooking(form);
+        }
+    });
     document.addEventListener('click', async (event) => {
         const link = event.target.closest('a[href]');
         if (!link || !link.closest('.bil-rental-calendar-wrap, .bil-rental-form-wrap') ||
@@ -57,10 +69,12 @@
             form.replaceWith(nextForm);
             countdown();
             history.pushState(null, '', url.href);
-            const target = url.hash === '#bil-booking' ? nextForm : nextCalendar;
-            target.tabIndex = -1;
-            target.focus({ preventScroll: true });
-            if (url.hash === '#bil-booking') target.scrollIntoView({ block: 'nearest' });
+            if (url.hash === '#bil-booking') {
+                focusBooking(nextForm);
+            } else {
+                nextCalendar.tabIndex = -1;
+                nextCalendar.focus({ preventScroll: true });
+            }
         } catch (error) {
             if (!controller.signal.aborted) location.assign(url.href);
         } finally {
