@@ -52,6 +52,10 @@ final class BIL_WP_Rental {
 		add_action( 'admin_menu', array( self::class, 'settings_menu' ) );
 		add_action( 'admin_post_bil_save_rental_settings', array( self::class, 'save_settings' ) );
 		add_action( 'admin_post_bil_create_rental', array( self::class, 'create_handler' ) );
+		add_action( 'admin_post_bil_cancel_hold', array( self::class, 'cancel_hold_handler' ) );
+		add_action( 'admin_post_nopriv_bil_cancel_hold', array( self::class, 'cancel_hold_handler' ) );
+		add_filter( 'woocommerce_login_redirect', array( self::class, 'resume_booking' ), 99 );
+		add_filter( 'woocommerce_registration_redirect', array( self::class, 'resume_booking' ), 99 );
 		add_action( 'admin_post_bil_hold_rental', array( self::class, 'hold_handler' ) );
 		add_action( 'admin_post_nopriv_bil_hold_rental', array( self::class, 'hold_handler' ) );
 		add_action( 'admin_post_bil_request_rental', array( self::class, 'request_handler' ) );
@@ -440,6 +444,12 @@ final class BIL_WP_Rental {
 					$return = add_query_arg( array( 'bil_start' => $start, 'bil_end' => $end ), $rate_url ) . '#bil-booking';
 					echo '<p>' . esc_html( wp_date( 'd.m.Y H:i', $start ) . ' – ' . wp_date( 'd.m.Y H:i', $end ) ) . '</p><p><strong>' . esc_html( number_format_i18n( $price / 100, 0 ) . ' kr' ) . '</strong></p>';
 					$hold = self::active_holds()[ self::hold_key() ] ?? null;
+					if ( self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) ) ) {
+						echo '<p class="bil-rental-countdown" data-remaining="' . esc_attr( (string) max( 0, $hold['expires'] - time() ) ) . '">' . esc_html__( 'Reservert til', 'bjornevatn-il' ) . ' <time>' . esc_html( wp_date( 'H:i', $hold['expires'] ) ) . '</time></p>';
+						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_hold"><input type="hidden" name="return" value="' . esc_attr( $base . '#bil-booking' ) . '">';
+						wp_nonce_field( 'bil_cancel_hold' );
+						echo '<button type="submit">' . esc_html__( 'Avbryt reservasjon', 'bjornevatn-il' ) . '</button></form>';
+					}
 					if ( ! self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) ) ) {
 						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_hold_rental">';
 						wp_nonce_field( 'bil_hold_rental' );
@@ -479,6 +489,33 @@ final class BIL_WP_Rental {
 		return preg_match( '/^[a-f0-9]{64}$/D', $token ) ? hash( 'sha256', $token ) : '';
 	}
 
+	public static function resume_booking( string $redirect ): string {
+		$hold = self::active_holds()[ self::hold_key() ] ?? null;
+		return is_array( $hold ) && ! empty( $hold['return'] ) ? wp_validate_redirect( $hold['return'], $redirect ) : $redirect;
+	}
+
+	public static function cancel_hold_handler(): void {
+		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+			wp_die( esc_html__( 'Ugyldig forespørsel.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		check_admin_referer( 'bil_cancel_hold' );
+		$result = self::with_calendar_lock( static function () {
+			$holds = self::active_holds();
+			$key = self::hold_key();
+			if ( ! isset( $holds[ $key ] ) ) {
+				return true;
+			}
+			unset( $holds[ $key ] );
+			return update_option( 'bil_rental_holds', $holds, false );
+		} );
+		if ( true !== $result ) {
+			wp_die( esc_html__( 'Kunne ikke avbryte reservasjonen.', 'bjornevatn-il' ), '', array( 'response' => 409 ) );
+		}
+		$return = isset( $_POST['return'] ) && is_string( $_POST['return'] ) ? esc_url_raw( wp_unslash( $_POST['return'] ) ) : home_url( '/' );
+		wp_safe_redirect( $return );
+		exit;
+	}
+
 	private static function active_holds(): array {
 		$holds = get_option( 'bil_rental_holds', array() );
 		return array_filter( is_array( $holds ) ? $holds : array(), static function ( $hold ) {
@@ -511,7 +548,7 @@ final class BIL_WP_Rental {
 			$token = bin2hex( random_bytes( 32 ) );
 			$key = hash( 'sha256', $token );
 		}
-		$result = self::with_calendar_lock( static function () use ( $key, $start, $end, $index, $version ) {
+		$result = self::with_calendar_lock( static function () use ( $key, $start, $end, $index, $version, $return ) {
 			$settings = self::settings();
 			$rate = $settings['rates'][ $index ] ?? null;
 			$hours = ( $end - $start ) / HOUR_IN_SECONDS;
@@ -525,7 +562,7 @@ final class BIL_WP_Rental {
 			if ( count( $holds ) >= 100 || true !== self::available( $start, $end ) ) {
 				return false;
 			}
-			$holds[ $key ] = array( 'start' => $start, 'end' => $end, 'rate' => $index, 'version' => $version, 'expires' => time() + 30 * MINUTE_IN_SECONDS );
+			$holds[ $key ] = array( 'start' => $start, 'end' => $end, 'rate' => $index, 'version' => $version, 'expires' => time() + 30 * MINUTE_IN_SECONDS, 'return' => $return );
 			return update_option( 'bil_rental_holds', $holds, false );
 		} );
 		if ( true !== $result ) {
