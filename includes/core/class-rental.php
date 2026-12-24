@@ -277,14 +277,19 @@ final class BIL_WP_Rental {
 		// Fetch the occupied intervals once, using the same authoritative availability rules.
 		$intervals = self::calendar_intervals();
 		ob_start();
-		echo '<div class="bil-rental-calendar-wrap"><h2 class="bil-rental-calendar__month">' . esc_html( wp_date( 'F Y', $first->getTimestamp() ) ) . '</h2><p class="bil-rental-calendar__navigation">';
+		echo '<div class="bil-rental-calendar-wrap" id="bil-calendar"><div class="bil-rental-calendar__navigation">';
 		if ( $first > $current ) {
-			echo '<a href="' . esc_url( add_query_arg( 'bil_month', $first->modify( '-1 month' )->format( 'Y-m' ), get_permalink() ) ) . '">' . esc_html__( 'Forrige måned', 'bjornevatn-il' ) . '</a> ';
+			echo '<a aria-label="' . esc_attr__( 'Forrige måned', 'bjornevatn-il' ) . '" href="' . esc_url( add_query_arg( 'bil_month', $first->modify( '-1 month' )->format( 'Y-m' ), get_permalink() ) . '#bil-calendar' ) . '">‹</a>';
+		} else {
+			echo '<span aria-hidden="true">‹</span>';
 		}
+		echo '<h3 class="bil-rental-calendar__month">' . esc_html( wp_date( 'F Y', $first->getTimestamp() ) ) . '</h3>';
 		if ( $first < $current->modify( '+24 months' ) ) {
-			echo '<a href="' . esc_url( add_query_arg( 'bil_month', $next->format( 'Y-m' ), get_permalink() ) ) . '">' . esc_html__( 'Neste måned', 'bjornevatn-il' ) . '</a>';
+			echo '<a aria-label="' . esc_attr__( 'Neste måned', 'bjornevatn-il' ) . '" href="' . esc_url( add_query_arg( 'bil_month', $next->format( 'Y-m' ), get_permalink() ) . '#bil-calendar' ) . '">›</a>';
+		} else {
+			echo '<span aria-hidden="true">›</span>';
 		}
-		echo '</p><table class="bil-rental-calendar"><thead><tr>';
+		echo '</div><table class="bil-rental-calendar"><thead><tr>';
 		foreach ( array( 'Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn' ) as $label ) {
 			echo '<th scope="col">' . esc_html( $label ) . '</th>';
 		}
@@ -310,9 +315,28 @@ final class BIL_WP_Rental {
 						}
 					}
 				}
-				$label = $day < $today ? __( 'Passert', 'bjornevatn-il' ) : ( is_wp_error( $intervals ) ? __( 'Ukjent', 'bjornevatn-il' ) : ( $occupied ? __( 'Helt eller delvis opptatt', 'bjornevatn-il' ) : __( 'Ledig dag', 'bjornevatn-il' ) ) );
-				$state = $day < $today ? 'past' : ( is_wp_error( $intervals ) ? 'unknown' : ( $occupied ? 'occupied' : 'available' ) );
-				echo '<td class="bil-rental-calendar__day bil-rental-calendar__day--' . esc_attr( $state ) . '"><strong>' . esc_html( (string) $number ) . '</strong><br><small>' . esc_html( $label ) . '</small>';
+				$state = $day < $today ? 'past' : ( is_wp_error( $intervals ) ? 'unknown' : ( $occupied ? 'partial' : 'available' ) );
+				if ( 'partial' === $state ) {
+					$free = false;
+					foreach ( $rates as $rate ) {
+						for ( $hour = 0; $hour < 24; ++$hour ) {
+							$slot = self::local_time( $day->format( 'Y-m-d' ) . sprintf( 'T%02d:00', $hour ) );
+							if ( null !== $slot && $slot > time() && self::period_free( $slot, $slot + (int) $rate['hours'] * HOUR_IN_SECONDS, $intervals ) ) {
+								$free = true;
+								break 2;
+							}
+						}
+					}
+					$state = $free ? 'partial' : 'occupied';
+				}
+				$labels = array( 'past' => __( 'Passert', 'bjornevatn-il' ), 'unknown' => __( 'Ukjent', 'bjornevatn-il' ), 'partial' => __( 'Delvis ledig', 'bjornevatn-il' ), 'available' => __( 'Ledig', 'bjornevatn-il' ), 'occupied' => __( 'Opptatt', 'bjornevatn-il' ) );
+				echo '<td class="bil-rental-calendar__day bil-rental-calendar__day--' . esc_attr( $state ) . '">';
+				if ( in_array( $state, array( 'available', 'partial' ), true ) ) {
+					$url = add_query_arg( array( 'bil_month' => $first->format( 'Y-m' ), 'bil_day' => $day->format( 'Y-m-d' ) ), get_permalink() );
+					echo '<a aria-label="' . esc_attr( wp_date( 'j. F', $from ) . ' – ' . $labels[ $state ] ) . '" href="' . esc_url( $url . '#bil-booking' ) . '">' . esc_html( (string) $number ) . '</a>';
+				} else {
+					echo '<span aria-label="' . esc_attr( $labels[ $state ] ) . '">' . esc_html( (string) $number ) . '</span>';
+				}
 			} else {
 				echo '<td class="bil-rental-calendar__empty">';
 			}
@@ -321,7 +345,7 @@ final class BIL_WP_Rental {
 				echo '</tr>';
 			}
 		}
-		echo '</tbody></table><p>' . esc_html__( 'En dag som er delvis opptatt kan fortsatt ha ledige timer. Valgt periode kontrolleres når du sender forespørselen.', 'bjornevatn-il' ) . '</p>';
+		echo '</tbody></table><p class="bil-rental-calendar__legend"><span class="bil-rental-calendar__day--available">' . esc_html__( 'Ledig', 'bjornevatn-il' ) . '</span> · <span class="bil-rental-calendar__day--partial">' . esc_html__( 'Delvis ledig', 'bjornevatn-il' ) . '</span> · <span class="bil-rental-calendar__day--occupied">' . esc_html__( 'Opptatt', 'bjornevatn-il' ) . '</span></p>';
 		echo '</div>';
 		return (string) ob_get_clean();
 	}
