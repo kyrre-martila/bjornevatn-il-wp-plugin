@@ -7,6 +7,12 @@ final class RentalWooCommerceTest extends TestCase {
         self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 0));
         self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10));
         self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 210, 300, 10));
+        self::assertFalse(BIL_WP_Rental::overlaps(200, 300, 100, 200, 10, false, true));
+        self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10, true, false));
+        self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10, false, true));
+        self::assertTrue(BIL_WP_Rental::overlaps(200, 300, 100, 200, 10, true, false));
+        self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10, true, true));
+        self::assertTrue(BIL_WP_Rental::overlaps(100, 201, 200, 300, 10, true, true));
     }
 
     public function test_only_matching_unpaid_rental_order_can_be_paid(): void {
