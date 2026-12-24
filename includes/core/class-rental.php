@@ -45,6 +45,7 @@ final class BIL_WP_Rental {
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'account_menu' ), 20 );
 		add_action( 'woocommerce_account_bil-rentals_endpoint', array( self::class, 'render_account' ) );
 		add_action( 'template_redirect', array( self::class, 'account_no_cache' ), 0 );
+		add_action( 'template_redirect', array( self::class, 'booking_no_cache' ), 0 );
 		add_filter( 'woocommerce_valid_order_statuses_for_payment', array( self::class, 'payment_statuses' ), 10, 2 );
 		add_action( 'woocommerce_payment_complete', array( self::class, 'confirm_paid_order' ) );
 		add_action( 'woocommerce_order_status_processing', array( self::class, 'confirm_paid_order' ) );
@@ -52,6 +53,12 @@ final class BIL_WP_Rental {
 		add_action( 'admin_menu', array( self::class, 'settings_menu' ) );
 		add_action( 'admin_post_bil_save_rental_settings', array( self::class, 'save_settings' ) );
 		add_action( 'admin_post_bil_create_rental', array( self::class, 'create_handler' ) );
+		add_action( 'admin_post_bil_cancel_hold', array( self::class, 'cancel_hold_handler' ) );
+		add_action( 'admin_post_nopriv_bil_cancel_hold', array( self::class, 'cancel_hold_handler' ) );
+		add_filter( 'woocommerce_login_redirect', array( self::class, 'resume_booking' ), 99 );
+		add_filter( 'woocommerce_registration_redirect', array( self::class, 'resume_booking' ), 99 );
+		add_action( 'admin_post_bil_hold_rental', array( self::class, 'hold_handler' ) );
+		add_action( 'admin_post_nopriv_bil_hold_rental', array( self::class, 'hold_handler' ) );
 		add_action( 'admin_post_bil_request_rental', array( self::class, 'request_handler' ) );
 		add_shortcode( 'bil_rental_calendar', array( self::class, 'calendar_shortcode' ) );
 		add_shortcode( 'bil_rental_form', array( self::class, 'form_shortcode' ) );
@@ -254,6 +261,7 @@ final class BIL_WP_Rental {
 
 	/** Public output contains only availability, never booking records or customer data. */
 	public static function calendar_shortcode(): string {
+		wp_enqueue_script( 'bil-rental', plugins_url( 'assets/js/bil-rental.js', BIL_WP_FILE ), array(), BIL_WP_VERSION, true );
 		if ( ! BIL_WP_Installer::ready() ) {
 			return '';
 		}
@@ -273,16 +281,21 @@ final class BIL_WP_Rental {
 		}
 		$next = $first->modify( '+1 month' );
 		// Fetch the occupied intervals once, using the same authoritative availability rules.
-		$intervals = self::calendar_intervals();
+		$intervals = self::calendar_intervals( 0, true );
 		ob_start();
-		echo '<div class="bil-rental-calendar-wrap"><h2 class="bil-rental-calendar__month">' . esc_html( wp_date( 'F Y', $first->getTimestamp() ) ) . '</h2><p class="bil-rental-calendar__navigation">';
+		echo '<div class="bil-rental-calendar-wrap" id="bil-calendar"><div class="bil-rental-calendar__navigation">';
 		if ( $first > $current ) {
-			echo '<a href="' . esc_url( add_query_arg( 'bil_month', $first->modify( '-1 month' )->format( 'Y-m' ), get_permalink() ) ) . '">' . esc_html__( 'Forrige måned', 'bjornevatn-il' ) . '</a> ';
+			echo '<a aria-label="' . esc_attr__( 'Forrige måned', 'bjornevatn-il' ) . '" href="' . esc_url( add_query_arg( 'bil_month', $first->modify( '-1 month' )->format( 'Y-m' ), get_permalink() ) . '#bil-calendar' ) . '">‹</a>';
+		} else {
+			echo '<span aria-hidden="true">‹</span>';
 		}
+		echo '<h3 class="bil-rental-calendar__month">' . esc_html( wp_date( 'F Y', $first->getTimestamp() ) ) . '</h3>';
 		if ( $first < $current->modify( '+24 months' ) ) {
-			echo '<a href="' . esc_url( add_query_arg( 'bil_month', $next->format( 'Y-m' ), get_permalink() ) ) . '">' . esc_html__( 'Neste måned', 'bjornevatn-il' ) . '</a>';
+			echo '<a aria-label="' . esc_attr__( 'Neste måned', 'bjornevatn-il' ) . '" href="' . esc_url( add_query_arg( 'bil_month', $next->format( 'Y-m' ), get_permalink() ) . '#bil-calendar' ) . '">›</a>';
+		} else {
+			echo '<span aria-hidden="true">›</span>';
 		}
-		echo '</p><table class="bil-rental-calendar"><thead><tr>';
+		echo '</div><table class="bil-rental-calendar"><thead><tr>';
 		foreach ( array( 'Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn' ) as $label ) {
 			echo '<th scope="col">' . esc_html( $label ) . '</th>';
 		}
@@ -302,15 +315,48 @@ final class BIL_WP_Rental {
 				$occupied = is_wp_error( $intervals );
 				if ( ! $occupied ) {
 					foreach ( $intervals['rows'] as $row ) {
-						if ( self::overlaps( $from, $to, $row[0], $row[1], $intervals['buffer'] ) ) {
+						if ( self::overlaps( $from, $to, $row[0], $row[1], $intervals['buffer'], true, $row[2] ) ) {
 							$occupied = true;
 							break;
 						}
 					}
 				}
-				$label = $day < $today ? __( 'Passert', 'bjornevatn-il' ) : ( is_wp_error( $intervals ) ? __( 'Ukjent', 'bjornevatn-il' ) : ( $occupied ? __( 'Helt eller delvis opptatt', 'bjornevatn-il' ) : __( 'Ledig dag', 'bjornevatn-il' ) ) );
-				$state = $day < $today ? 'past' : ( is_wp_error( $intervals ) ? 'unknown' : ( $occupied ? 'occupied' : 'available' ) );
-				echo '<td class="bil-rental-calendar__day bil-rental-calendar__day--' . esc_attr( $state ) . '"><strong>' . esc_html( (string) $number ) . '</strong><br><small>' . esc_html( $label ) . '</small>';
+				$state = $day < $today ? 'past' : ( is_wp_error( $intervals ) ? 'unknown' : ( $occupied ? 'partial' : 'available' ) );
+				if ( in_array( $state, array( 'partial', 'available' ), true ) ) {
+					$free = false;
+					foreach ( $rates as $rate ) {
+						for ( $hour = 0; $hour < 24; ++$hour ) {
+							$slot = self::local_time( $day->format( 'Y-m-d' ) . sprintf( 'T%02d:00', $hour ) );
+							if ( null !== $slot && $slot > time() && self::rate_allows_start( $rate, $slot ) && self::period_free( $slot, $slot + (int) $rate['hours'] * HOUR_IN_SECONDS, $intervals ) ) {
+								$free = true;
+								break 2;
+							}
+						}
+					}
+					$state = $free ? $state : 'occupied';
+				}
+				$labels = array(
+					'past'      => __( 'Passert', 'bjornevatn-il' ),
+					'unknown'   => __( 'Ukjent', 'bjornevatn-il' ),
+					'partial'   => __( 'Delvis ledig', 'bjornevatn-il' ),
+					'available' => __( 'Ledig', 'bjornevatn-il' ),
+					'occupied'  => __( 'Opptatt', 'bjornevatn-il' ),
+				);
+				// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only selected date.
+				$selected = isset( $_GET['bil_day'] ) && is_string( $_GET['bil_day'] ) && $day->format( 'Y-m-d' ) === sanitize_text_field( wp_unslash( $_GET['bil_day'] ) );
+				echo '<td class="bil-rental-calendar__day bil-rental-calendar__day--' . esc_attr( $state ) . ( $selected ? ' bil-rental-calendar__day--selected' : '' ) . '">';
+				if ( in_array( $state, array( 'available', 'partial' ), true ) ) {
+					$url = add_query_arg(
+						array(
+							'bil_month' => $first->format( 'Y-m' ),
+							'bil_day'   => $day->format( 'Y-m-d' ),
+						),
+						get_permalink()
+					);
+					echo '<a aria-label="' . esc_attr( wp_date( 'j. F', $from ) . ' – ' . $labels[ $state ] ) . '" href="' . esc_url( $url . '#bil-booking' ) . '">' . esc_html( (string) $number ) . '</a>';
+				} else {
+					echo '<span aria-label="' . esc_attr( $labels[ $state ] ) . '">' . esc_html( (string) $number ) . '</span>';
+				}
 			} else {
 				echo '<td class="bil-rental-calendar__empty">';
 			}
@@ -319,12 +365,23 @@ final class BIL_WP_Rental {
 				echo '</tr>';
 			}
 		}
-		echo '</tbody></table><p>' . esc_html__( 'En dag som er delvis opptatt kan fortsatt ha ledige timer. Valgt periode kontrolleres når du sender forespørselen.', 'bjornevatn-il' ) . '</p>';
+		echo '</tbody></table><p class="bil-rental-calendar__legend"><span class="bil-rental-calendar__day--available">' . esc_html__( 'Ledig', 'bjornevatn-il' ) . '</span> · <span class="bil-rental-calendar__day--partial">' . esc_html__( 'Delvis ledig', 'bjornevatn-il' ) . '</span> · <span class="bil-rental-calendar__day--occupied">' . esc_html__( 'Opptatt', 'bjornevatn-il' ) . '</span></p>';
 		echo '</div>';
 		return (string) ob_get_clean();
 	}
 
 	/** Independently placeable form; Etch owns layout and visual styles. */
+	public static function booking_no_cache(): void {
+		// Booking selections and browser-specific hold state must not be shared by caches.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only cache policy.
+		if ( isset( $_GET['bil_month'] ) || isset( $_GET['bil_day'] ) || isset( $_COOKIE['bil_rental_hold'] ) ) {
+			if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+				define( 'DONOTCACHEPAGE', true );
+			}
+			nocache_headers();
+		}
+	}
+
 	public static function form_shortcode(): string {
 		if ( ! BIL_WP_Installer::ready() ) {
 			return '';
@@ -335,33 +392,317 @@ final class BIL_WP_Rental {
 		if ( ! $rates || ! $product || ! self::valid_product( $product ) ) {
 			return esc_html__( 'Digital booking er ikke åpnet ennå.', 'bjornevatn-il' );
 		}
-		ob_start();
-		echo '<div class="bil-rental-form-wrap">';
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only calendar navigation or display notice; no mutation.
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only selection; the request handler validates the final POST.
 		if ( isset( $_GET['bil_rental_sent'] ) ) {
-			echo '<p role="status">' . esc_html__( 'Forespørselen er sendt. Klubben må godkjenne den før perioden reserveres.', 'bjornevatn-il' ) . '</p>';
+			return '<div class="bil-rental-form-wrap" id="bil-booking"><p role="status">' . esc_html__( 'Forespørselen er sendt. Perioden er reservert i påvente av klubbens behandling.', 'bjornevatn-il' ) . '</p></div>';
 		}
-		if ( ! is_user_logged_in() ) {
-			echo '<p><a href="' . esc_url( wp_login_url( get_permalink() ) ) . '">' . esc_html__( 'Logg inn for å sende leieforespørsel', 'bjornevatn-il' ) . '</a></p>';
-		} elseif ( ! is_wp_error( self::calendar_intervals() ) ) {
-			echo '<form class="bil-rental-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_request_rental">';
-			wp_nonce_field( 'bil_request_rental' );
-			echo '<input type="hidden" name="rate_version" value="' . esc_attr( self::rate_version( $settings ) ) . '">';
-			echo '<p class="bil-rental-form__field"><label>' . esc_html__( 'Leietype', 'bjornevatn-il' ) . ' <select name="rate" required>';
-			foreach ( $rates as $index => $rate ) {
-				echo '<option value="' . esc_attr( (string) $index ) . '">' . esc_html( $rate['name'] . ' – ' . number_format_i18n( $rate['price_ore'] / 100, 0 ) . ' kr' . ( 'hourly' === $rate['mode'] ? '/time' : ' / ' . $rate['hours'] . ' t' ) ) . '</option>';
+		$date  = isset( $_GET['bil_day'] ) && is_string( $_GET['bil_day'] ) ? sanitize_text_field( wp_unslash( $_GET['bil_day'] ) ) : '';
+		$day   = DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wp_timezone() );
+		$today = current_datetime()->setTime( 0, 0 );
+		if ( ! $day || $day->format( 'Y-m-d' ) !== $date || $day < $today || $day >= $today->modify( 'first day of this month' )->modify( '+25 months' ) ) {
+			return '<div class="bil-rental-form-wrap" id="bil-booking">' . self::resume_notice() . '<p>' . esc_html__( 'Velg en dato i kalenderen.', 'bjornevatn-il' ) . '</p></div>';
+		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$index = self::integer( wp_unslash( $_GET['bil_rate'] ?? '' ), 19 );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$start = self::integer( wp_unslash( $_GET['bil_start'] ?? '' ), PHP_INT_MAX );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$end = self::integer( wp_unslash( $_GET['bil_end'] ?? '' ), PHP_INT_MAX );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$intervals = self::calendar_intervals( 0, true );
+		if ( is_wp_error( $intervals ) ) {
+			return esc_html( $intervals->get_error_message() );
+		}
+		$base  = add_query_arg(
+			array(
+				'bil_month' => $day->format( 'Y-m' ),
+				'bil_day'   => $date,
+			),
+			get_permalink()
+		);
+		$slots = array();
+		foreach ( $rates as $key => $rate ) {
+			$duration = 'fixed' === $rate['mode'] ? (int) $rate['hours'] : 1;
+			for ( $hour = 0; $hour < 24; ++$hour ) {
+				$from = self::local_time( $date . sprintf( 'T%02d:00', $hour ) );
+				if ( null === $from || $from <= time() || ! self::rate_allows_start( $rate, $from ) ) {
+					continue;
+				}
+				$to = $from + $duration * HOUR_IN_SECONDS;
+				if ( self::period_free( $from, $to, $intervals ) ) {
+					$slots[ $key ][] = $from;
+				}
 			}
-			echo '</select></label></p>';
-			foreach ( array(
-				'start' => __( 'Fra', 'bjornevatn-il' ),
-				'end'   => __( 'Til', 'bjornevatn-il' ),
-			) as $key => $label ) {
-				echo '<p class="bil-rental-form__field"><label>' . esc_html( $label ) . ' <input type="datetime-local" name="' . esc_attr( $key ) . '" required></label></p>';
+		}
+		ob_start();
+		echo '<div class="bil-rental-form-wrap" id="bil-booking">';
+		echo self::resume_notice(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped markup from resume_notice.
+		echo '<h3>' . esc_html( wp_date( 'l j. F Y', $day->getTimestamp() ) ) . '</h3>';
+		foreach ( $slots as $key => $times ) {
+			$rate = $rates[ $key ];
+			echo '<p><a href="' . esc_url( add_query_arg( 'bil_rate', $key, $base ) . '#bil-booking' ) . '">' . esc_html( $rate['name'] . ' – ' . number_format_i18n( $rate['price_ore'] / 100, 0 ) . ' kr' . ( 'hourly' === $rate['mode'] ? '/time' : '' ) ) . '</a></p>';
+		}
+		if ( ! $slots ) {
+			echo '<p>' . esc_html__( 'Ingen ledige leieperioder denne dagen.', 'bjornevatn-il' ) . '</p>';
+		}
+		if ( null !== $index && isset( $slots[ $index ] ) ) {
+			$rate     = $rates[ $index ];
+			$hourly   = 'hourly' === $rate['mode'];
+			$rate_url = add_query_arg( 'bil_rate', $index, $base );
+			echo '<h4>' . esc_html( $rate['name'] ) . '</h4><p>' . esc_html__( 'Velg starttid', 'bjornevatn-il' ) . '</p><div class="bil-rental-slots">';
+			foreach ( $slots[ $index ] as $from ) {
+				$args = array( 'bil_start' => $from );
+				if ( ! $hourly ) {
+					$args['bil_end'] = $from + (int) $rate['hours'] * HOUR_IN_SECONDS;
+				}
+				echo '<a href="' . esc_url( add_query_arg( $args, $rate_url ) . '#bil-booking' ) . '">' . esc_html( wp_date( 'H:i', $from ) ) . '</a> ';
 			}
-			echo '<p class="bil-rental-form__field"><label>' . esc_html__( 'Formål og merknader', 'bjornevatn-il' ) . '<br><textarea name="note" required maxlength="2000"></textarea></label></p><p>' . esc_html__( 'Dette er en forespørsel, ikke en bekreftet reservasjon.', 'bjornevatn-il' ) . '</p><button class="bil-rental-form__submit" type="submit">' . esc_html__( 'Send leieforespørsel', 'bjornevatn-il' ) . '</button></form>';
+			echo '</div>';
+			if ( in_array( $start, $slots[ $index ], true ) ) {
+				$ends = array();
+				if ( $hourly ) {
+					echo '<p>' . esc_html__( 'Velg sluttid', 'bjornevatn-il' ) . '</p><div class="bil-rental-slots">';
+					$midnight = $day->modify( '+1 day' )->getTimestamp();
+					for ( $to = $start + HOUR_IN_SECONDS; $to <= $midnight; $to += HOUR_IN_SECONDS ) {
+						if ( ! self::period_free( $start, $to, $intervals ) ) {
+							break;
+						}
+						$ends[] = $to;
+						$url    = add_query_arg(
+							array(
+								'bil_start' => $start,
+								'bil_end'   => $to,
+							),
+							$rate_url
+						);
+						echo '<a href="' . esc_url( $url . '#bil-booking' ) . '">' . esc_html( wp_date( 'H:i', $to ) ) . '</a> ';
+					}
+					echo '</div>';
+				} else {
+					$ends[] = $start + (int) $rate['hours'] * HOUR_IN_SECONDS;
+				}
+				if ( in_array( $end, $ends, true ) ) {
+					$price  = (int) $rate['price_ore'] * ( $hourly ? ( $end - $start ) / HOUR_IN_SECONDS : 1 );
+					$return = add_query_arg(
+						array(
+							'bil_start' => $start,
+							'bil_end'   => $end,
+						),
+						$rate_url
+					) . '#bil-booking';
+					echo '<p>' . esc_html( wp_date( 'd.m.Y H:i', $start ) . ' – ' . wp_date( 'd.m.Y H:i', $end ) ) . '</p><p><strong>' . esc_html( number_format_i18n( $price / 100, 0 ) . ' kr' ) . '</strong></p>';
+					$hold = self::active_holds()[ self::hold_key() ] ?? null;
+					if ( self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) ) ) {
+						echo '<p class="bil-rental-countdown" data-remaining="' . esc_attr( (string) max( 0, $hold['expires'] - time() ) ) . '">' . esc_html__( 'Reservert til', 'bjornevatn-il' ) . ' <time>' . esc_html( wp_date( 'H:i', $hold['expires'] ) ) . '</time></p>';
+						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_hold"><input type="hidden" name="return" value="' . esc_attr( $base . '#bil-booking' ) . '">';
+						wp_nonce_field( 'bil_cancel_hold' );
+						echo '<button type="submit">' . esc_html__( 'Avbryt reservasjon', 'bjornevatn-il' ) . '</button></form>';
+					}
+					if ( ! self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) ) ) {
+						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_hold_rental">';
+						wp_nonce_field( 'bil_hold_rental' );
+						foreach ( array(
+							'start'   => $start,
+							'end'     => $end,
+							'rate'    => $index,
+							'version' => self::rate_version( $settings ),
+							'return'  => $return,
+						) as $key => $value ) {
+							echo '<input type="hidden" name="' . esc_attr( $key ) . '" value="' . esc_attr( (string) $value ) . '">';
+						}
+						echo '<button class="bil-rental-form__submit" type="submit">' . esc_html__( 'Gå videre', 'bjornevatn-il' ) . '</button></form>';
+					} elseif ( ! is_user_logged_in() ) {
+						echo '<p><a href="' . esc_url( add_query_arg( 'redirect_to', $return, wc_get_page_permalink( 'myaccount' ) ) ) . '">' . esc_html__( 'Logg inn eller opprett konto', 'bjornevatn-il' ) . '</a></p>';
+					} else {
+						echo '<form class="bil-rental-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_request_rental">';
+						wp_nonce_field( 'bil_request_rental' );
+						foreach ( array(
+							'rate_version' => self::rate_version( $settings ),
+							'rate'         => $index,
+							'start'        => $start,
+							'end'          => $end,
+						) as $key => $value ) {
+							echo '<input type="hidden" name="' . esc_attr( $key ) . '" value="' . esc_attr( (string) $value ) . '">';
+						}
+						echo '<p class="bil-rental-form__field"><label>' . esc_html__( 'Formål og merknader', 'bjornevatn-il' ) . '<textarea name="note" required maxlength="2000"></textarea></label></p><p>' . esc_html__( 'Dette er en forespørsel, ikke en bekreftet reservasjon.', 'bjornevatn-il' ) . '</p><button class="bil-rental-form__submit" type="submit">' . esc_html__( 'Send leieforespørsel', 'bjornevatn-il' ) . '</button></form>';
+					}
+				}
+			}
 		}
 		echo '</div>';
 		return (string) ob_get_clean();
+	}
+
+	private static function resume_notice(): string {
+		$hold = self::active_holds()[ self::hold_key() ] ?? null;
+		if ( ! is_array( $hold ) || empty( $hold['return'] ) ) {
+			return '';
+		}
+		return '<p class="bil-rental-resume"><a href="' . esc_url( $hold['return'] ) . '">' . esc_html__( 'Fortsett aktiv reservasjon', 'bjornevatn-il' ) . '</a> – ' . esc_html( wp_date( 'd.m. H:i', $hold['start'] ) ) . '</p>';
+	}
+
+	public static function rate_allows_start( array $rate, int $start ): bool {
+		$hour = (int) wp_date( 'G', $start );
+		return in_array( (int) wp_date( 'N', $start ), $rate['days'] ?? range( 1, 7 ), true )
+			&& $hour >= ( $rate['first_hour'] ?? 0 ) && $hour <= ( $rate['last_hour'] ?? 23 )
+			&& '00:00' === wp_date( 'i:s', $start );
+	}
+
+	private static function period_free( int $start, int $end, array $intervals ): bool {
+		foreach ( $intervals['rows'] as $row ) {
+			if ( self::overlaps( $start, $end, $row[0], $row[1], $intervals['buffer'], false, $row[2] ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Anonymous browser ownership is independent of WordPress authentication. */
+	private static function hold_key(): string {
+		$token = isset( $_COOKIE['bil_rental_hold'] ) && is_string( $_COOKIE['bil_rental_hold'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['bil_rental_hold'] ) ) : '';
+		return preg_match( '/^[a-f0-9]{64}$/D', $token ) ? hash( 'sha256', $token ) : '';
+	}
+
+	public static function resume_booking( $redirect ) {
+		$hold = self::active_holds()[ self::hold_key() ] ?? null;
+		return is_array( $hold ) && ! empty( $hold['return'] ) ? wp_validate_redirect( $hold['return'], is_string( $redirect ) ? $redirect : home_url( '/' ) ) : $redirect;
+	}
+
+	public static function cancel_hold_handler(): void {
+		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+			wp_die( esc_html__( 'Ugyldig forespørsel.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		check_admin_referer( 'bil_cancel_hold' );
+		$result = self::with_calendar_lock(
+			static function () {
+				$holds = self::active_holds();
+				$key   = self::hold_key();
+				if ( ! isset( $holds[ $key ] ) ) {
+					return true;
+				}
+				unset( $holds[ $key ] );
+				return update_option( 'bil_rental_holds', $holds, false );
+			}
+		);
+		if ( true !== $result ) {
+			wp_die( esc_html__( 'Kunne ikke avbryte reservasjonen.', 'bjornevatn-il' ), '', array( 'response' => 409 ) );
+		}
+		$return = isset( $_POST['return'] ) && is_string( $_POST['return'] ) ? esc_url_raw( wp_unslash( $_POST['return'] ) ) : home_url( '/' );
+		wp_safe_redirect( $return );
+		exit;
+	}
+
+	private static function active_holds(): array {
+		// A request may have read the option before acquiring the calendar lock.
+		wp_cache_delete( 'bil_rental_holds', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		$holds = get_option( 'bil_rental_holds', array() );
+		return array_filter(
+			is_array( $holds ) ? $holds : array(),
+			static function ( $hold ) {
+				return $hold['expires'] > time();
+			}
+		);
+	}
+
+	public static function rate_allows_period( array $rate, int $start, int $end ): bool {
+		if ( $end <= $start || ! self::rate_allows_start( $rate, $start ) || '00:00' !== wp_date( 'i:s', $end ) ) {
+			return false;
+		}
+		$hours = ( $end - $start ) / HOUR_IN_SECONDS;
+		if ( $hours > 168 || floor( $hours ) !== (float) $hours ) {
+			return false;
+		}
+		if ( 'fixed' === $rate['mode'] ) {
+			return (float) $hours === (float) $rate['hours'];
+		}
+		$midnight = ( new DateTimeImmutable( '@' . $start ) )->setTimezone( wp_timezone() )->setTime( 0, 0 )->modify( '+1 day' );
+		return $end <= $midnight->getTimestamp();
+	}
+
+	private static function matches_hold( $hold, int $start, int $end, int $rate, string $version ): bool {
+		return is_array( $hold ) && $hold['expires'] > time() && $hold['start'] === $start && $hold['end'] === $end && $hold['rate'] === $rate && hash_equals( $hold['version'], $version );
+	}
+
+	public static function hold_handler(): void {
+		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || ! BIL_WP_Installer::ready() ) {
+			wp_die( esc_html__( 'Ugyldig forespørsel.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		check_admin_referer( 'bil_hold_rental' );
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$start = self::integer( wp_unslash( $_POST['start'] ?? '' ), PHP_INT_MAX );
+		$end   = self::integer( wp_unslash( $_POST['end'] ?? '' ), PHP_INT_MAX );
+		$index = self::integer( wp_unslash( $_POST['rate'] ?? '' ), 19 );
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$version = isset( $_POST['version'] ) && is_string( $_POST['version'] ) ? sanitize_text_field( wp_unslash( $_POST['version'] ) ) : '';
+		$return  = isset( $_POST['return'] ) && is_string( $_POST['return'] ) ? wp_validate_redirect( esc_url_raw( wp_unslash( $_POST['return'] ) ), home_url( '/' ) ) : home_url( '/' );
+		if ( null === $start || null === $end || null === $index || $start <= time() || $end <= $start || $start >= current_datetime()->modify( 'first day of this month' )->setTime( 0, 0 )->modify( '+25 months' )->getTimestamp() ) {
+			wp_die( esc_html__( 'Ugyldig leieperiode.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		}
+		$key   = self::hold_key();
+		$token = '';
+		if ( '' === $key ) {
+			$token = bin2hex( random_bytes( 32 ) );
+			$key   = hash( 'sha256', $token );
+		}
+		$result = self::with_calendar_lock(
+			static function () use ( $key, $start, $end, $index, $version, $return ) {
+				wp_cache_delete( 'bil_rental_settings', 'options' );
+				wp_cache_delete( 'alloptions', 'options' );
+				$settings = self::settings();
+				$rate     = $settings['rates'][ $index ] ?? null;
+				if ( $start <= time() || ! is_array( $rate ) || ! self::rate_allows_period( $rate, $start, $end ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) ) {
+					return false;
+				}
+				$holds    = self::active_holds();
+				$existing = $holds[ $key ] ?? null;
+				if ( self::matches_hold( $existing, $start, $end, $index, $version ) ) {
+					return true;
+				}
+				// Limit anonymous holds from one network without storing raw addresses.
+				$address = isset( $_SERVER['REMOTE_ADDR'] ) && is_string( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+				$network = hash_hmac( 'sha256', $address, wp_salt( 'nonce' ) );
+				$count   = 0;
+				foreach ( $holds as $hold ) {
+					if ( ( $hold['network'] ?? '' ) === $network ) {
+						++$count;
+					}
+				}
+				if ( ( ! $existing && ( $count >= 3 || count( $holds ) >= 100 ) ) || true !== self::available( $start, $end, 0, false, true ) ) {
+					return false;
+				}
+				$holds[ $key ] = array(
+					'start'   => $start,
+					'end'     => $end,
+					'rate'    => $index,
+					'version' => $version,
+					'expires' => $existing['expires'] ?? time() + 30 * MINUTE_IN_SECONDS,
+					'return'  => $return,
+					'network' => $network,
+				);
+				return update_option( 'bil_rental_holds', $holds, false );
+			}
+		);
+		if ( true !== $result ) {
+			wp_die( esc_html__( 'Perioden er ikke tilgjengelig, eller du har allerede en aktiv reservasjon.', 'bjornevatn-il' ), '', array( 'response' => 409 ) );
+		}
+		$hold = self::active_holds()[ $key ] ?? null;
+		if ( is_array( $hold ) ) {
+			$token = '' !== $token ? $token : sanitize_text_field( wp_unslash( $_COOKIE['bil_rental_hold'] ?? '' ) );
+			setcookie(
+				'bil_rental_hold',
+				$token,
+				array(
+					'expires'  => $hold['expires'],
+					'path'     => '/',
+					'secure'   => is_ssl(),
+					'httponly' => true,
+					'samesite' => 'Lax',
+				)
+			);
+		}
+		wp_safe_redirect( $return );
+		exit;
 	}
 
 	/** Bind the displayed quote to the current product and rate configuration. */
@@ -377,14 +718,18 @@ final class BIL_WP_Rental {
 		$version = isset( $_POST['rate_version'] ) && is_string( $_POST['rate_version'] ) ? sanitize_text_field( wp_unslash( $_POST['rate_version'] ) ) : '';
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
 		$index = self::integer( wp_unslash( $_POST['rate'] ?? '' ), 19 );
-		$start = isset( $_POST['start'] ) && is_string( $_POST['start'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : null;
-		$end   = isset( $_POST['end'] ) && is_string( $_POST['end'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['end'] ) ) ) : null;
-		$note  = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['note'] ) ) : '';
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$start = self::integer( wp_unslash( $_POST['start'] ?? '' ), PHP_INT_MAX );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
+		$end  = self::integer( wp_unslash( $_POST['end'] ?? '' ), PHP_INT_MAX );
+		$note = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['note'] ) ) : '';
 		if ( null === $index || null === $start || null === $end || $start <= time() || $end <= $start || '' === $note || strlen( $note ) > 2000 ) {
 			wp_die( esc_html__( 'Kontroller leieperioden og formålet.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
 		}
 		$result = self::with_calendar_lock(
 			static function () use ( $index, $start, $end, $note, $version ) {
+				wp_cache_delete( 'bil_rental_settings', 'options' );
+				wp_cache_delete( 'alloptions', 'options' );
 				$settings = self::settings();
 				$product  = (int) ( $settings['product_id'] ?? 0 );
 				$rate     = $settings['rates'][ $index ] ?? null;
@@ -392,10 +737,15 @@ final class BIL_WP_Rental {
 					return new WP_Error( 'bil_rental_quote_changed', __( 'Prisene er endret. Last inn skjemaet på nytt.', 'bjornevatn-il' ) );
 				}
 				$hours = ( $end - $start ) / HOUR_IN_SECONDS;
-				if ( ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
+				if ( $start <= time() || ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || ! self::rate_allows_period( $rate, $start, $end ) ) {
 					return new WP_Error( 'bil_rental_rate', __( 'Velg en gyldig leietype og varighet i hele timer.', 'bjornevatn-il' ) );
 				}
-				$available = self::available( $start, $end );
+				$holds = self::active_holds();
+				$key   = self::hold_key();
+				if ( ! self::matches_hold( $holds[ $key ] ?? null, $start, $end, $index, $version ) ) {
+					return new WP_Error( 'bil_rental_hold_expired', __( 'Reservasjonen er utløpt. Velg perioden på nytt.', 'bjornevatn-il' ) );
+				}
+				$available = self::available( $start, $end, 0, false, true );
 				if ( true !== $available ) {
 					return is_wp_error( $available ) ? $available : new WP_Error( 'bil_rental_overlap', __( 'Perioden er ikke ledig.', 'bjornevatn-il' ) );
 				}
@@ -437,6 +787,8 @@ final class BIL_WP_Rental {
 					wp_delete_post( $id, true );
 					return new WP_Error( 'bil_rental_write', __( 'Kunne ikke lagre forespørselen.', 'bjornevatn-il' ) );
 				}
+				unset( $holds[ self::hold_key() ] );
+				update_option( 'bil_rental_holds', $holds, false );
 				return $id;
 			}
 		);
@@ -471,7 +823,7 @@ final class BIL_WP_Rental {
 		$records  = get_posts(
 			array(
 				'post_type'   => self::TYPE,
-				'post_status' => array_merge( self::blocking_statuses(), array( 'bil_r_requested' ) ),
+				'post_status' => self::blocking_statuses(),
 				'numberposts' => -1,
 				'meta_query'  => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Bounded calendar interval.
 					array(
@@ -865,7 +1217,7 @@ final class BIL_WP_Rental {
 		}
 		$result = self::with_calendar_lock(
 			static function () use ( $kind, $title, $note, $start, $end ) {
-				$available = self::available( $start, $end );
+				$available = self::available( $start, $end, 0, 'bil_r_blocked' === $kind );
 				if ( true !== $available ) {
 					return is_wp_error( $available ) ? $available : new WP_Error( 'bil_rental_overlap', __( 'Perioden er ikke ledig.', 'bjornevatn-il' ) );
 				}
@@ -972,11 +1324,39 @@ final class BIL_WP_Rental {
 				null === $hours || null === $price || $price <= 0 || ( 'fixed' === $mode && $hours <= 0 ) ) {
 				return null;
 			}
+			$days = $row['days'] ?? array( 1, 2, 3, 4, 5, 6, 7 );
+			if ( is_array( $days ) ) {
+				$days = array_filter(
+					$days,
+					static function ( $day ) {
+						return '' !== $day;
+					}
+				);
+			}
+			if ( ! is_array( $days ) || ! $days || count( $days ) > 7 ) {
+				return null;
+			}
+			$normalized_days = array();
+			foreach ( $days as $day ) {
+				$day = self::integer( $day, 7 );
+				if ( null === $day || 0 === $day ) {
+					return null;
+				}
+				$normalized_days[] = $day;
+			}
+			$first_hour = self::integer( $row['first_hour'] ?? 0, 23 );
+			$last_hour  = self::integer( $row['last_hour'] ?? 23, 23 );
+			if ( null === $first_hour || null === $last_hour || $first_hour > $last_hour ) {
+				return null;
+			}
 			$rates[] = array(
-				'name'      => $name,
-				'mode'      => $mode,
-				'hours'     => 'hourly' === $mode ? 1 : $hours,
-				'price_ore' => $price * 100,
+				'days'       => array_values( array_unique( $normalized_days ) ),
+				'first_hour' => $first_hour,
+				'last_hour'  => $last_hour,
+				'name'       => $name,
+				'mode'       => $mode,
+				'hours'      => 'hourly' === $mode ? 1 : $hours,
+				'price_ore'  => $price * 100,
 			);
 		}
 		return $rates;
@@ -985,7 +1365,7 @@ final class BIL_WP_Rental {
 	private static function rate_fields( array $rates ): void {
 		echo '<h2>' . esc_html__( 'Leietyper og priser', 'bjornevatn-il' ) . '</h2>';
 		echo '<p>' . esc_html__( 'Fyll inn navn, prismodell, varighet og pris i hele kroner. Tomt navn fjerner leietypen. Ved timeleie gjelder prisen per time.', 'bjornevatn-il' ) . '</p>';
-		echo '<table class="widefat"><thead><tr><th>' . esc_html__( 'Navn', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Prismodell', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Timer', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Pris (kr)', 'bjornevatn-il' ) . '</th></tr></thead><tbody>';
+		echo '<table class="widefat"><thead><tr><th>' . esc_html__( 'Navn', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Prismodell', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Timer', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Pris (kr)', 'bjornevatn-il' ) . '</th><th>' . esc_html__( 'Tillatte startdager og starttimer', 'bjornevatn-il' ) . '</th></tr></thead><tbody>';
 		$count = min( 20, max( 5, count( $rates ) + 1 ) );
 		for ( $i = 0; $i < $count; ++$i ) {
 			$rate   = $rates[ $i ] ?? array();
@@ -993,7 +1373,20 @@ final class BIL_WP_Rental {
 			echo '<tr><td><input aria-label="' . esc_attr__( 'Navn', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[name]' ) . '" maxlength="120" value="' . esc_attr( $rate['name'] ?? '' ) . '"></td>';
 			echo '<td><select aria-label="' . esc_attr__( 'Prismodell', 'bjornevatn-il' ) . '" name="' . esc_attr( $prefix . '[mode]' ) . '"><option value="fixed"' . selected( $rate['mode'] ?? 'fixed', 'fixed', false ) . '>' . esc_html__( 'Fastpris', 'bjornevatn-il' ) . '</option><option value="hourly"' . selected( $rate['mode'] ?? '', 'hourly', false ) . '>' . esc_html__( 'Timepris', 'bjornevatn-il' ) . '</option></select></td>';
 			echo '<td><input aria-label="' . esc_attr__( 'Timer', 'bjornevatn-il' ) . '" type="number" min="0" max="168" name="' . esc_attr( $prefix . '[hours]' ) . '" value="' . esc_attr( (string) ( $rate['hours'] ?? 1 ) ) . '"></td>';
-			echo '<td><input aria-label="' . esc_attr__( 'Pris i kroner', 'bjornevatn-il' ) . '" type="number" min="0" max="1000000" name="' . esc_attr( $prefix . '[price]' ) . '" value="' . esc_attr( (string) ( ( $rate['price_ore'] ?? 0 ) / 100 ) ) . '"></td></tr>';
+			echo '<td><input aria-label="' . esc_attr__( 'Pris i kroner', 'bjornevatn-il' ) . '" type="number" min="0" max="1000000" name="' . esc_attr( $prefix . '[price]' ) . '" value="' . esc_attr( (string) ( ( $rate['price_ore'] ?? 0 ) / 100 ) ) . '"></td><td>';
+			echo '<input type="hidden" name="' . esc_attr( $prefix . '[days][]' ) . '" value="">';
+			foreach ( array(
+				1 => 'Man',
+				'Tir',
+				'Ons',
+				'Tor',
+				'Fre',
+				'Lør',
+				'Søn',
+			) as $day => $label ) {
+				echo '<label><input type="checkbox" name="' . esc_attr( $prefix . '[days][]' ) . '" value="' . esc_attr( (string) $day ) . '"' . checked( in_array( $day, $rate['days'] ?? range( 1, 7 ), true ), true, false ) . '>' . esc_html( $label ) . '</label> ';
+			}
+			echo '<p><label>' . esc_html__( 'Fra time', 'bjornevatn-il' ) . ' <input type="number" min="0" max="23" name="' . esc_attr( $prefix . '[first_hour]' ) . '" value="' . esc_attr( (string) ( $rate['first_hour'] ?? 0 ) ) . '"></label> <label>' . esc_html__( 'Til og med time', 'bjornevatn-il' ) . ' <input type="number" min="0" max="23" name="' . esc_attr( $prefix . '[last_hour]' ) . '" value="' . esc_attr( (string) ( $rate['last_hour'] ?? 23 ) ) . '"></label></p></td></tr>';
 		}
 		echo '</tbody></table>';
 	}
@@ -1053,35 +1446,37 @@ final class BIL_WP_Rental {
 	}
 
 	public static function blocking_statuses(): array {
-		return array( 'bil_r_unpaid', 'bil_r_confirmed', 'bil_r_blocked', 'bil_r_completed' );
+		return array( 'bil_r_requested', 'bil_r_unpaid', 'bil_r_confirmed', 'bil_r_blocked', 'bil_r_completed' );
 	}
 
 	/** Half-open intervals: touching endpoints are allowed when the buffer is zero. */
-	public static function overlaps( int $start, int $end, int $other_start, int $other_end, int $buffer_seconds ): bool {
-		return $start - $buffer_seconds < $other_end && $other_start < $end + $buffer_seconds;
+	public static function overlaps( int $start, int $end, int $other_start, int $other_end, int $buffer_seconds, bool $club_block = false, bool $other_club_block = false ): bool {
+		$before = $other_club_block ? 0 : $buffer_seconds;
+		$after  = $club_block ? 0 : $buffer_seconds;
+		return $start - $before < $other_end && $other_start < $end + $after;
 	}
 
 	/**
 	 * Authoritative availability lookup. Call under with_calendar_lock before reserving.
 	 * @return bool|WP_Error False means occupied; errors must never mean available.
 	 */
-	public static function available( int $start, int $end, int $exclude_id = 0 ) {
+	public static function available( int $start, int $end, int $exclude_id = 0, bool $club_block = false, bool $exclude_own_hold = false ) {
 		if ( $start <= 0 || $end <= $start || $exclude_id < 0 || ! BIL_WP_Installer::ready() ) {
 			return new WP_Error( 'bil_rental_invalid_period', __( 'Ugyldig leieperiode.', 'bjornevatn-il' ) );
 		}
-		$intervals = self::calendar_intervals( $exclude_id );
+		$intervals = self::calendar_intervals( $exclude_id, $exclude_own_hold );
 		if ( is_wp_error( $intervals ) ) {
 			return $intervals;
 		}
 		foreach ( $intervals['rows'] as $row ) {
-			if ( self::overlaps( $start, $end, $row[0], $row[1], $intervals['buffer'] ) ) {
+			if ( self::overlaps( $start, $end, $row[0], $row[1], $intervals['buffer'], $club_block, $row[2] ) ) {
 				return false;
 			}
 		}
 		return true;
 	}
 
-	private static function calendar_intervals( int $exclude_id = 0 ) {
+	private static function calendar_intervals( int $exclude_id = 0, bool $exclude_own_hold = false ) {
 		global $wpdb;
 		// Read settings directly to avoid stale persistent cache after a concurrent save.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Authoritative calendar settings.
@@ -1098,13 +1493,14 @@ final class BIL_WP_Rental {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read uncached reservation intervals and detect malformed records.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT p.ID, p.post_status, s.meta_value AS starts, e.meta_value AS ends FROM %i p LEFT JOIN %i s ON s.post_id = p.ID AND s.meta_key = %s LEFT JOIN %i e ON e.post_id = p.ID AND e.meta_key = %s WHERE p.post_type = %s AND p.post_status IN (%s, %s, %s, %s) AND p.ID <> %d',
+				'SELECT p.ID, p.post_status, s.meta_value AS starts, e.meta_value AS ends FROM %i p LEFT JOIN %i s ON s.post_id = p.ID AND s.meta_key = %s LEFT JOIN %i e ON e.post_id = p.ID AND e.meta_key = %s WHERE p.post_type = %s AND p.post_status IN (%s, %s, %s, %s, %s) AND p.ID <> %d',
 				$wpdb->posts,
 				$wpdb->postmeta,
 				'_bil_rental_start',
 				$wpdb->postmeta,
 				'_bil_rental_end',
 				self::TYPE,
+				'bil_r_requested',
 				'bil_r_unpaid',
 				'bil_r_confirmed',
 				'bil_r_blocked',
@@ -1126,7 +1522,12 @@ final class BIL_WP_Rental {
 				return $error;
 			}
 			$seen[ $id ] = true;
-			$intervals[] = array( $from, $to );
+			$intervals[] = array( $from, $to, 'bil_r_blocked' === $row['post_status'] );
+		}
+		foreach ( self::active_holds() as $key => $hold ) {
+			if ( ! $exclude_own_hold || $key !== self::hold_key() ) {
+				$intervals[] = array( $hold['start'], $hold['end'], false );
+			}
 		}
 		return array(
 			'rows'   => $intervals,

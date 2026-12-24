@@ -2,11 +2,108 @@
 use PHPUnit\Framework\TestCase;
 
 final class RentalWooCommerceTest extends TestCase {
+    public function test_rate_start_restrictions_and_legacy_defaults(): void {
+        $friday = new DateTimeImmutable('2027-01-15 16:00:00', wp_timezone());
+        $rate = ['days' => [5], 'first_hour' => 15, 'last_hour' => 18];
+        self::assertTrue(BIL_WP_Rental::rate_allows_start($rate, $friday->getTimestamp()));
+        self::assertFalse(BIL_WP_Rental::rate_allows_start($rate, $friday->modify('+1 day')->getTimestamp()));
+        self::assertFalse(BIL_WP_Rental::rate_allows_start($rate, $friday->modify('-2 hours')->getTimestamp()));
+        self::assertFalse(BIL_WP_Rental::rate_allows_start($rate, $friday->modify('+1 minute')->getTimestamp()));
+        self::assertTrue(BIL_WP_Rental::rate_allows_start([], $friday->modify('+1 day')->getTimestamp()));
+        self::assertTrue(BIL_WP_Rental::rate_allows_period(['mode' => 'hourly'], $friday->getTimestamp(), $friday->modify('+8 hours')->getTimestamp()));
+        self::assertFalse(BIL_WP_Rental::rate_allows_period(['mode' => 'hourly'], $friday->getTimestamp(), $friday->modify('+9 hours')->getTimestamp()));
+        self::assertTrue(BIL_WP_Rental::rate_allows_period(['mode' => 'fixed', 'hours' => 48], $friday->getTimestamp(), $friday->modify('+48 hours')->getTimestamp()));
+        $row = ['name' => 'Weekend', 'mode' => 'fixed', 'hours' => '48', 'price' => '7000', 'days' => ['', '5'], 'first_hour' => '15', 'last_hour' => '18'];
+        $rates = BIL_WP_Rental::normalize_rates([$row]);
+        self::assertSame([5], $rates[0]['days']);
+        self::assertSame(700000, $rates[0]['price_ore']);
+        $row['days'] = [''];
+        self::assertNull(BIL_WP_Rental::normalize_rates([$row]));
+        $row['days'] = ['5'];
+        $row['first_hour'] = '19';
+        self::assertNull(BIL_WP_Rental::normalize_rates([$row]));
+    }
+
     public function test_overlap_boundaries_and_buffer(): void {
         self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 150, 250, 0));
         self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 0));
         self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10));
         self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 210, 300, 10));
+        self::assertFalse(BIL_WP_Rental::overlaps(200, 300, 100, 200, 10, false, true));
+        self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10, true, false));
+        self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10, false, true));
+        self::assertTrue(BIL_WP_Rental::overlaps(200, 300, 100, 200, 10, true, false));
+        self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10, true, true));
+        self::assertTrue(BIL_WP_Rental::overlaps(100, 201, 200, 300, 10, true, true));
+    }
+
+    public function test_active_hold_blocks_other_browsers_and_expiry_releases_period(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $previous = get_option('bil_rental_holds', false);
+        $settings = get_option('bil_rental_settings', false);
+        $cookies = $_COOKIE;
+        $token = str_repeat('a', 64);
+        $key = hash('sha256', $token);
+        $start = time() + 30 * DAY_IN_SECONDS;
+        $end = $start + HOUR_IN_SECONDS;
+        $hold = ['start' => $start, 'end' => $end, 'rate' => 0, 'version' => str_repeat('b', 64), 'expires' => time() + 1800, 'return' => home_url('/?bil_day=2027-01-12')];
+        try {
+            update_option('bil_rental_settings', ['buffer_hours' => 0]);
+            update_option('bil_rental_holds', [$key => $hold], false);
+            unset($_COOKIE['bil_rental_hold']);
+            self::assertFalse(BIL_WP_Rental::available($start, $end));
+            self::assertFalse(BIL_WP_Rental::available($start, $end, 0, false, true));
+            self::assertTrue(BIL_WP_Rental::available($end, $end + HOUR_IN_SECONDS));
+            self::assertSame(home_url('/'), BIL_WP_Rental::resume_booking(home_url('/')));
+            $_COOKIE['bil_rental_hold'] = str_repeat('c', 64);
+            self::assertFalse(BIL_WP_Rental::available($start, $end, 0, false, true));
+            $_COOKIE['bil_rental_hold'] = $token;
+            self::assertTrue(BIL_WP_Rental::available($start, $end, 0, false, true));
+            self::assertFalse(BIL_WP_Rental::available($start, $end));
+            self::assertSame($hold['return'], BIL_WP_Rental::resume_booking(home_url('/')));
+            $hold['expires'] = time() - 1;
+            update_option('bil_rental_holds', [$key => $hold], false);
+            self::assertTrue(BIL_WP_Rental::available($start, $end));
+            self::assertSame(home_url('/'), BIL_WP_Rental::resume_booking(home_url('/')));
+            $hold['expires'] = time() + 1800;
+            update_option('bil_rental_holds', [$key => $hold], false);
+            delete_option('bil_rental_holds');
+            self::assertTrue(BIL_WP_Rental::available($start, $end));
+        } finally {
+            $_COOKIE = $cookies;
+            foreach (['bil_rental_holds' => $previous, 'bil_rental_settings' => $settings] as $option => $value) {
+                if (false === $value) {
+                    delete_option($option);
+                } else {
+                    update_option($option, $value);
+                }
+            }
+        }
+    }
+
+    public function test_requested_rental_blocks_until_rejected(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $start = time() + 60 * DAY_IN_SECONDS;
+        $end = $start + HOUR_IN_SECONDS;
+        $id = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'post_title' => 'Pending fixture'], true);
+        self::assertIsInt($id);
+        self::assertGreaterThan(0, $id);
+        try {
+            update_post_meta($id, '_bil_rental_start', $start);
+            update_post_meta($id, '_bil_rental_end', $end);
+            self::assertFalse(BIL_WP_Rental::available($start, $end));
+            self::assertTrue(BIL_WP_Rental::available($start, $end, $id));
+            wp_update_post(['ID' => $id, 'post_status' => 'bil_r_rejected']);
+            self::assertTrue(BIL_WP_Rental::available($start, $end));
+        } finally {
+            wp_delete_post($id, true);
+        }
     }
 
     public function test_only_matching_unpaid_rental_order_can_be_paid(): void {
