@@ -10,6 +10,9 @@ final class RentalWooCommerceTest extends TestCase {
         self::assertFalse(BIL_WP_Rental::rate_allows_start($rate, $friday->modify('-2 hours')->getTimestamp()));
         self::assertFalse(BIL_WP_Rental::rate_allows_start($rate, $friday->modify('+1 minute')->getTimestamp()));
         self::assertTrue(BIL_WP_Rental::rate_allows_start([], $friday->modify('+1 day')->getTimestamp()));
+        self::assertTrue(BIL_WP_Rental::rate_allows_period(['mode' => 'hourly'], $friday->getTimestamp(), $friday->modify('+8 hours')->getTimestamp()));
+        self::assertFalse(BIL_WP_Rental::rate_allows_period(['mode' => 'hourly'], $friday->getTimestamp(), $friday->modify('+9 hours')->getTimestamp()));
+        self::assertTrue(BIL_WP_Rental::rate_allows_period(['mode' => 'fixed', 'hours' => 48], $friday->getTimestamp(), $friday->modify('+48 hours')->getTimestamp()));
         $row = ['name' => 'Weekend', 'mode' => 'fixed', 'hours' => '48', 'price' => '7000', 'days' => ['', '5'], 'first_hour' => '15', 'last_hour' => '18'];
         $rates = BIL_WP_Rental::normalize_rates([$row]);
         self::assertSame([5], $rates[0]['days']);
