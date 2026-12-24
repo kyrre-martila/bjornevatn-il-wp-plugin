@@ -346,10 +346,13 @@ final class BIL_WP_Rental {
 				$selected = isset( $_GET['bil_day'] ) && is_string( $_GET['bil_day'] ) && $day->format( 'Y-m-d' ) === sanitize_text_field( wp_unslash( $_GET['bil_day'] ) );
 				echo '<td class="bil-rental-calendar__day bil-rental-calendar__day--' . esc_attr( $state ) . ( $selected ? ' bil-rental-calendar__day--selected' : '' ) . '">';
 				if ( in_array( $state, array( 'available', 'partial' ), true ) ) {
-					$url = add_query_arg( array(
-						'bil_month' => $first->format( 'Y-m' ),
-						'bil_day'   => $day->format( 'Y-m-d' ),
-					), get_permalink() );
+					$url = add_query_arg(
+						array(
+							'bil_month' => $first->format( 'Y-m' ),
+							'bil_day'   => $day->format( 'Y-m-d' ),
+						),
+						get_permalink()
+					);
 					echo '<a aria-label="' . esc_attr( wp_date( 'j. F', $from ) . ' – ' . $labels[ $state ] ) . '" href="' . esc_url( $url . '#bil-booking' ) . '">' . esc_html( (string) $number ) . '</a>';
 				} else {
 					echo '<span aria-label="' . esc_attr( $labels[ $state ] ) . '">' . esc_html( (string) $number ) . '</span>';
@@ -410,10 +413,13 @@ final class BIL_WP_Rental {
 		if ( is_wp_error( $intervals ) ) {
 			return esc_html( $intervals->get_error_message() );
 		}
-		$base  = add_query_arg( array(
-			'bil_month' => $day->format( 'Y-m' ),
-			'bil_day'   => $date,
-		), get_permalink() );
+		$base  = add_query_arg(
+			array(
+				'bil_month' => $day->format( 'Y-m' ),
+				'bil_day'   => $date,
+			),
+			get_permalink()
+		);
 		$slots = array();
 		foreach ( $rates as $key => $rate ) {
 			$duration = 'fixed' === $rate['mode'] ? (int) $rate['hours'] : 1;
@@ -462,10 +468,14 @@ final class BIL_WP_Rental {
 							break;
 						}
 						$ends[] = $to;
-						echo '<a href="' . esc_url( add_query_arg( array(
-							'bil_start' => $start,
-							'bil_end'   => $to,
-						), $rate_url ) . '#bil-booking' ) . '">' . esc_html( wp_date( 'H:i', $to ) ) . '</a> ';
+						$url = add_query_arg(
+							array(
+								'bil_start' => $start,
+								'bil_end'   => $to,
+							),
+							$rate_url
+						);
+						echo '<a href="' . esc_url( $url . '#bil-booking' ) . '">' . esc_html( wp_date( 'H:i', $to ) ) . '</a> ';
 					}
 					echo '</div>';
 				} else {
@@ -473,10 +483,13 @@ final class BIL_WP_Rental {
 				}
 				if ( in_array( $end, $ends, true ) ) {
 					$price  = (int) $rate['price_ore'] * ( $hourly ? ( $end - $start ) / HOUR_IN_SECONDS : 1 );
-					$return = add_query_arg( array(
-						'bil_start' => $start,
-						'bil_end'   => $end,
-					), $rate_url ) . '#bil-booking';
+					$return = add_query_arg(
+						array(
+							'bil_start' => $start,
+							'bil_end'   => $end,
+						),
+						$rate_url
+					) . '#bil-booking';
 					echo '<p>' . esc_html( wp_date( 'd.m.Y H:i', $start ) . ' – ' . wp_date( 'd.m.Y H:i', $end ) ) . '</p><p><strong>' . esc_html( number_format_i18n( $price / 100, 0 ) . ' kr' ) . '</strong></p>';
 					$hold = self::active_holds()[ self::hold_key() ] ?? null;
 					if ( self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) ) ) {
@@ -676,13 +689,17 @@ final class BIL_WP_Rental {
 		$hold = self::active_holds()[ $key ] ?? null;
 		if ( is_array( $hold ) ) {
 			$token = '' !== $token ? $token : sanitize_text_field( wp_unslash( $_COOKIE['bil_rental_hold'] ?? '' ) );
-			setcookie( 'bil_rental_hold', $token, array(
-				'expires'  => $hold['expires'],
-				'path'     => '/',
-				'secure'   => is_ssl(),
-				'httponly' => true,
-				'samesite' => 'Lax',
-			) );
+			setcookie(
+				'bil_rental_hold',
+				$token,
+				array(
+					'expires'  => $hold['expires'],
+					'path'     => '/',
+					'secure'   => is_ssl(),
+					'httponly' => true,
+					'samesite' => 'Lax',
+				)
+			);
 		}
 		wp_safe_redirect( $return );
 		exit;
