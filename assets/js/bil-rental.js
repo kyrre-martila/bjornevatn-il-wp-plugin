@@ -1,5 +1,24 @@
 (() => {
     let pending;
+    let timer;
+    function countdown() {
+        clearInterval(timer);
+        const node = document.querySelector('.bil-rental-countdown');
+        if (!node) return;
+        const end = Date.now() + Number(node.dataset.remaining) * 1000;
+        const time = node.querySelector('time');
+        const tick = () => {
+            const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+            time.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+            if (!seconds) {
+                clearInterval(timer);
+                location.reload();
+            }
+        };
+        timer = setInterval(tick, 1000);
+        tick();
+    }
+    countdown();
     document.addEventListener('click', async (event) => {
         const link = event.target.closest('a[href]');
         if (!link || !link.closest('.bil-rental-calendar-wrap, .bil-rental-form-wrap') ||
@@ -26,6 +45,7 @@
             if (controller.signal.aborted) return;
             calendar.replaceWith(nextCalendar);
             form.replaceWith(nextForm);
+            countdown();
             history.pushState(null, '', url.href);
             const target = url.hash === '#bil-booking' ? nextForm : nextCalendar;
             target.tabIndex = -1;
