@@ -1,0 +1,45 @@
+(() => {
+    let pending;
+    document.addEventListener('click', async (event) => {
+        const link = event.target.closest('a[href]');
+        if (!link || !link.closest('.bil-rental-calendar-wrap, .bil-rental-form-wrap') ||
+            event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        const url = new URL(link.href);
+        if (url.origin !== location.origin || url.pathname !== location.pathname ||
+            !url.searchParams.has('bil_month')) return;
+        const calendar = document.querySelector('.bil-rental-calendar-wrap');
+        const form = document.querySelector('.bil-rental-form-wrap');
+        if (!calendar || !form) return;
+        event.preventDefault();
+        if (pending) pending.abort();
+        const controller = new AbortController();
+        pending = controller;
+        calendar.setAttribute('aria-busy', 'true');
+        form.setAttribute('aria-busy', 'true');
+        try {
+            const response = await fetch(url.href, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+            if (!response.ok) throw new Error('Navigation failed');
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const nextCalendar = page.querySelector('.bil-rental-calendar-wrap');
+            const nextForm = page.querySelector('.bil-rental-form-wrap');
+            if (!nextCalendar || !nextForm) throw new Error('Missing booking content');
+            if (controller.signal.aborted) return;
+            calendar.replaceWith(nextCalendar);
+            form.replaceWith(nextForm);
+            history.pushState(null, '', url.href);
+            const target = url.hash === '#bil-booking' ? nextForm : nextCalendar;
+            target.tabIndex = -1;
+            target.focus({ preventScroll: true });
+            if (url.hash === '#bil-booking') target.scrollIntoView({ block: 'nearest' });
+        } catch (error) {
+            if (!controller.signal.aborted) location.assign(url.href);
+        } finally {
+            if (pending === controller) {
+                pending = undefined;
+                calendar.removeAttribute('aria-busy');
+                form.removeAttribute('aria-busy');
+            }
+        }
+    });
+    window.addEventListener('popstate', () => location.reload());
+})();
