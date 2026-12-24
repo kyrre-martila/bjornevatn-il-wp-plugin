@@ -10,7 +10,28 @@ on:
 permissions:
   contents: read
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, mbstring, dom, zip
+          coverage: none
+          tools: composer:v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer validate --strict
+      - run: composer lint
+      - run: find bjornevatn-il-wp-plugin.php includes tests -name '*.php' -not -path '*/qr-lib/*' -print0 | xargs -0 -n1 php -l
+      - run: npm ci --ignore-scripts && npm run lint && npm test
+
   wordpress:
+    needs: preflight
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -47,9 +68,7 @@ jobs:
           cache: npm
       - run: composer install --no-interaction --prefer-dist
       - run: composer validate --strict
-      - run: composer lint
       - run: find bjornevatn-il-wp-plugin.php includes tests -name '*.php' -not -path '*/qr-lib/*' -print0 | xargs -0 -n1 php -l
-      - run: npm ci --ignore-scripts && npm run lint && npm test
       - run: composer test:unit
       - run: bash tools/setup-wp.sh
       - run: composer test:integration
