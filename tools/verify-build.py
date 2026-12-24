@@ -44,6 +44,7 @@ with ZipFile(archive) as package:
     assert {name for name in names if '/assets/' in name} == {
         'bjornevatn-il-wp-plugin/assets/css/bil-season-checkout.css',
         'bjornevatn-il-wp-plugin/assets/js/bil-season-checkout.js',
+        'bjornevatn-il-wp-plugin/assets/js/bil-rental.js',
         'bjornevatn-il-wp-plugin/assets/css/bil-scanner.css',
         'bjornevatn-il-wp-plugin/assets/js/bil-scanner.js',
         'bjornevatn-il-wp-plugin/assets/vendor/jsqr/jsQR.js',
