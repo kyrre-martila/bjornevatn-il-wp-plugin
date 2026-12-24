@@ -26,10 +26,20 @@
         const url = new URL(link.href);
         if (url.origin !== location.origin || url.pathname !== location.pathname ||
             !url.searchParams.has('bil_month')) return;
+        event.preventDefault();
+        await navigate(url);
+    });
+    document.addEventListener('change', (event) => {
+        const select = event.target.closest('.bil-rental-time-select');
+        if (select && select.value) navigate(new URL(select.value, location.href));
+    });
+    async function navigate(url) {
         const calendar = document.querySelector('.bil-rental-calendar-wrap');
         const form = document.querySelector('.bil-rental-form-wrap');
-        if (!calendar || !form) return;
-        event.preventDefault();
+        if (!calendar || !form) {
+            location.assign(url.href);
+            return;
+        }
         if (pending) pending.abort();
         const controller = new AbortController();
         pending = controller;
@@ -60,6 +70,6 @@
                 form.removeAttribute('aria-busy');
             }
         }
-    });
+    }
     window.addEventListener('popstate', () => location.reload());
 })();
