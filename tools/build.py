@@ -15,7 +15,7 @@ FILES = [
     'assets/css/bil-scanner.css', 'assets/js/bil-scanner.js',
     'assets/vendor/jsqr/jsQR.js', 'assets/vendor/jsqr/LICENSE', 'assets/vendor/jsqr/README.md',
     'assets/tickets/seasonticket_bg.png', 'assets/tickets/ticket_bg.png',
-    'includes/core/class-sponsors.php', 'includes/core/class-positions.php',
+    'includes/core/class-sponsors.php', 'includes/core/class-positions.php', 'includes/core/class-rental.php',
     'includes/core/class-football.php', 'includes/core/class-match-sales.php', 'includes/core/class-scanner-access.php', 'includes/core/class-admission.php', 'includes/core/class-scanner-page.php', 'includes/admin/class-admin.php', 'includes/admin/class-ordering.php', 'README.md', 'LICENSE',
 ]
 def package_files():

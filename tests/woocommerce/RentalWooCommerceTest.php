@@ -1,0 +1,169 @@
+<?php
+use PHPUnit\Framework\TestCase;
+
+final class RentalWooCommerceTest extends TestCase {
+    public function test_overlap_boundaries_and_buffer(): void {
+        self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 150, 250, 0));
+        self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 0));
+        self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 200, 300, 10));
+        self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 210, 300, 10));
+    }
+
+    public function test_only_matching_unpaid_rental_order_can_be_paid(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $id = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_unpaid', 'post_title' => 'Synthetic rental'], true);
+        self::assertIsInt($id);
+        self::assertGreaterThan(0, $id);
+        $order = new WC_Order();
+        try {
+            $order->set_created_via('bil_rental');
+            $order->set_currency('NOK');
+            $order->set_total('100');
+            $order->set_customer_id(1);
+            $order->update_meta_data('_bil_rental_id', $id);
+            $order->save();
+            $statuses = ['pending', 'failed'];
+            self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
+            update_post_meta($id, '_bil_rental_order_id', $order->get_id());
+            update_post_meta($id, '_bil_rental_customer_id', 1);
+            update_post_meta($id, '_bil_rental_price_ore', 10000);
+            self::assertSame($statuses, BIL_WP_Rental::payment_statuses($statuses, $order));
+            $order->set_total('101');
+            self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
+            $order->set_total('100');
+            $order->set_customer_id(2);
+            self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
+            $order->set_customer_id(1);
+            BIL_WP_Rental::confirm_paid_order($order->get_id());
+            self::assertSame('bil_r_unpaid', get_post_status($id));
+            $order->set_date_paid(time());
+            $order->set_status('processing');
+            $order->save();
+            BIL_WP_Rental::confirm_paid_order($order->get_id());
+            self::assertSame('bil_r_confirmed', get_post_status($id));
+            BIL_WP_Rental::confirm_paid_order($order->get_id());
+            self::assertSame('bil_r_confirmed', get_post_status($id));
+            wp_update_post(['ID' => $id, 'post_status' => 'bil_r_cancelled']);
+            self::assertSame([], BIL_WP_Rental::payment_statuses($statuses, $order));
+            self::assertSame($statuses, BIL_WP_Rental::payment_statuses($statuses, new WC_Order()));
+        } finally {
+            $order->delete(true);
+            wp_delete_post($id, true);
+        }
+    }
+
+    public function test_account_only_displays_own_rentals_without_internal_notes(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $previous = get_current_user_id();
+        $users = [];
+        $records = [];
+        try {
+            foreach (['owner', 'other'] as $name) {
+                $user = wp_insert_user(['user_login' => 'rental_' . $name . '_' . wp_generate_password(12, false), 'user_pass' => wp_generate_password(), 'role' => 'subscriber']);
+                self::assertIsInt($user);
+                self::assertGreaterThan(0, $user);
+                $users[] = $user;
+                $record = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'post_author' => $user, 'post_title' => 'Rental fixture ' . $name], true);
+                self::assertIsInt($record);
+                self::assertGreaterThan(0, $record);
+                $records[] = $record;
+                update_post_meta($record, '_bil_rental_customer_id', $user);
+                update_post_meta($record, '_bil_rental_start', time() + 86400);
+                update_post_meta($record, '_bil_rental_end', time() + 90000);
+                update_post_meta($record, '_bil_rental_internal_note', 'Private fixture note');
+            }
+            wp_set_current_user($users[0]);
+            ob_start();
+            try {
+                BIL_WP_Rental::render_account();
+                $html = ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+            self::assertStringContainsString('Rental fixture owner', $html);
+            self::assertStringNotContainsString('Rental fixture other', $html);
+            self::assertStringNotContainsString('Private fixture note', $html);
+        } finally {
+            wp_set_current_user($previous);
+            foreach ($records as $record) {
+                wp_delete_post($record, true);
+            }
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            foreach ($users as $user) {
+                wp_delete_user($user);
+            }
+        }
+    }
+
+    public function test_rental_product_is_blocked_in_classic_and_store_api_carts(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (false === has_filter('woocommerce_is_purchasable', [BIL_WP_Rental::class, 'cart_purchasable'])) {
+            BIL_WP_Rental::register();
+        }
+        $previous = get_option('bil_rental_settings', false);
+        $rental = new WC_Product_Simple();
+        $rental->set_name('Synthetic clubhouse rental');
+        $rental->set_regular_price('100');
+        $rental->set_status('publish');
+        $rental->set_virtual(true);
+        $rental->set_catalog_visibility('hidden');
+        $rental->set_sold_individually(true);
+        $rental->save();
+        $other = new WC_Product_Simple();
+        $other->set_name('Synthetic ordinary product');
+        $other->set_regular_price('100');
+        $other->set_status('publish');
+        $other->save();
+        WC()->initialize_session();
+        WC()->initialize_cart();
+        WC()->cart->empty_cart();
+        update_option('bil_rental_settings', ['product_id' => $rental->get_id(), 'rates' => []]);
+        try {
+            self::assertTrue(BIL_WP_Rental::valid_product($rental->get_id()));
+            self::assertTrue(BIL_WP_Rental::is_rental_product($rental->get_id()));
+            self::assertFalse(BIL_WP_Rental::is_rental_product($other->get_id()));
+            self::assertFalse($rental->is_purchasable());
+            self::assertTrue($other->is_purchasable());
+            self::assertFalse(BIL_WP_Rental::validate_cart_add(true, $rental->get_id(), 1));
+            self::assertTrue(BIL_WP_Rental::validate_cart_add(true, $other->get_id(), 1));
+            self::assertFalse(WC()->cart->add_to_cart($rental->get_id()));
+            self::assertNotFalse(WC()->cart->add_to_cart($other->get_id()));
+
+            // WooCommerce Store API checks the same is_purchasable() boundary.
+            $controller = new \Automattic\WooCommerce\StoreApi\Utilities\CartController();
+            try {
+                $controller->add_to_cart(['id' => $rental->get_id(), 'quantity' => 1]);
+                self::fail('Store API accepted the rental product.');
+            } catch (\Automattic\WooCommerce\StoreApi\Exceptions\RouteException $exception) {
+                self::assertNotEmpty($exception->getMessage());
+            }
+
+            // Simulate an old cart session created before the rental association.
+            WC()->cart->cart_contents['legacy-rental'] = [
+                'product_id' => $rental->get_id(),
+                'variation_id' => 0,
+                'quantity' => 1,
+                'data' => $rental,
+            ];
+            wc_clear_notices();
+            BIL_WP_Rental::validate_cart_items();
+            self::assertTrue(wc_has_notice('Utleie må bestilles og godkjennes før betaling.', 'error'));
+        } finally {
+            WC()->cart->empty_cart();
+            wc_clear_notices();
+            if (false === $previous) {
+                delete_option('bil_rental_settings');
+            } else {
+                update_option('bil_rental_settings', $previous);
+            }
+            $rental->delete(true);
+            $other->delete(true);
+        }
+    }
+}

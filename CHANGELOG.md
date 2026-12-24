@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — 2026-12-23
+
+- Add private clubhouse rental records, configurable rates and buffer, availability calendar, manual bookings and blocked periods.
+- Add authenticated rental requests, administrator approval and linked native WooCommerce payment orders; validate booking ownership, amount and availability.
+- Add customer rental account endpoint and manual cancellation of unpaid reservations after payment verification.
+- Expose semantic calendar and request shortcodes for Etch styling; prevent direct cart purchase of the configured rental product.
+- Include rental module in release packaging and add regression coverage for overlap and payment validation.
+
 ## 0.6.13 — 2026-12-21
 
 - Correct match ticket PDF contrast and holder positioning; fit long team names within their own text areas. Season card and QR rendering remain unchanged.
