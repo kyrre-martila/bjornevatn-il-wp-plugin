@@ -2,6 +2,25 @@
 use PHPUnit\Framework\TestCase;
 
 final class RentalWooCommerceTest extends TestCase {
+    public function test_rate_start_restrictions_and_legacy_defaults(): void {
+        $friday = new DateTimeImmutable('2027-01-15 16:00:00', wp_timezone());
+        $rate = ['days' => [5], 'first_hour' => 15, 'last_hour' => 18];
+        self::assertTrue(BIL_WP_Rental::rate_allows_start($rate, $friday->getTimestamp()));
+        self::assertFalse(BIL_WP_Rental::rate_allows_start($rate, $friday->modify('+1 day')->getTimestamp()));
+        self::assertFalse(BIL_WP_Rental::rate_allows_start($rate, $friday->modify('-2 hours')->getTimestamp()));
+        self::assertFalse(BIL_WP_Rental::rate_allows_start($rate, $friday->modify('+1 minute')->getTimestamp()));
+        self::assertTrue(BIL_WP_Rental::rate_allows_start([], $friday->modify('+1 day')->getTimestamp()));
+        $row = ['name' => 'Weekend', 'mode' => 'fixed', 'hours' => '48', 'price' => '7000', 'days' => ['', '5'], 'first_hour' => '15', 'last_hour' => '18'];
+        $rates = BIL_WP_Rental::normalize_rates([$row]);
+        self::assertSame([5], $rates[0]['days']);
+        self::assertSame(700000, $rates[0]['price_ore']);
+        $row['days'] = [''];
+        self::assertNull(BIL_WP_Rental::normalize_rates([$row]));
+        $row['days'] = ['5'];
+        $row['first_hour'] = '19';
+        self::assertNull(BIL_WP_Rental::normalize_rates([$row]));
+    }
+
     public function test_overlap_boundaries_and_buffer(): void {
         self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 150, 250, 0));
         self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 0));
