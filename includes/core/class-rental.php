@@ -302,7 +302,7 @@ final class BIL_WP_Rental {
 				$occupied = is_wp_error( $intervals );
 				if ( ! $occupied ) {
 					foreach ( $intervals['rows'] as $row ) {
-						if ( self::overlaps( $from, $to, $row[0], $row[1], $intervals['buffer'] ) ) {
+						if ( self::overlaps( $from, $to, $row[0], $row[1], $intervals['buffer'], true, $row[2] ) ) {
 							$occupied = true;
 							break;
 						}
@@ -865,7 +865,7 @@ final class BIL_WP_Rental {
 		}
 		$result = self::with_calendar_lock(
 			static function () use ( $kind, $title, $note, $start, $end ) {
-				$available = self::available( $start, $end );
+				$available = self::available( $start, $end, 0, 'bil_r_blocked' === $kind );
 				if ( true !== $available ) {
 					return is_wp_error( $available ) ? $available : new WP_Error( 'bil_rental_overlap', __( 'Perioden er ikke ledig.', 'bjornevatn-il' ) );
 				}
@@ -1057,15 +1057,17 @@ final class BIL_WP_Rental {
 	}
 
 	/** Half-open intervals: touching endpoints are allowed when the buffer is zero. */
-	public static function overlaps( int $start, int $end, int $other_start, int $other_end, int $buffer_seconds ): bool {
-		return $start - $buffer_seconds < $other_end && $other_start < $end + $buffer_seconds;
+	public static function overlaps( int $start, int $end, int $other_start, int $other_end, int $buffer_seconds, bool $club_block = false, bool $other_club_block = false ): bool {
+		$before = $other_club_block ? 0 : $buffer_seconds;
+		$after  = $club_block ? 0 : $buffer_seconds;
+		return $start - $before < $other_end && $other_start < $end + $after;
 	}
 
 	/**
 	 * Authoritative availability lookup. Call under with_calendar_lock before reserving.
 	 * @return bool|WP_Error False means occupied; errors must never mean available.
 	 */
-	public static function available( int $start, int $end, int $exclude_id = 0 ) {
+	public static function available( int $start, int $end, int $exclude_id = 0, bool $club_block = false ) {
 		if ( $start <= 0 || $end <= $start || $exclude_id < 0 || ! BIL_WP_Installer::ready() ) {
 			return new WP_Error( 'bil_rental_invalid_period', __( 'Ugyldig leieperiode.', 'bjornevatn-il' ) );
 		}
@@ -1074,7 +1076,7 @@ final class BIL_WP_Rental {
 			return $intervals;
 		}
 		foreach ( $intervals['rows'] as $row ) {
-			if ( self::overlaps( $start, $end, $row[0], $row[1], $intervals['buffer'] ) ) {
+			if ( self::overlaps( $start, $end, $row[0], $row[1], $intervals['buffer'], $club_block, $row[2] ) ) {
 				return false;
 			}
 		}
@@ -1126,7 +1128,7 @@ final class BIL_WP_Rental {
 				return $error;
 			}
 			$seen[ $id ] = true;
-			$intervals[] = array( $from, $to );
+			$intervals[] = array( $from, $to, 'bil_r_blocked' === $row['post_status'] );
 		}
 		return array(
 			'rows'   => $intervals,
