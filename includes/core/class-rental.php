@@ -602,8 +602,7 @@ final class BIL_WP_Rental {
 			wp_cache_delete( 'alloptions', 'options' );
 			$settings = self::settings();
 			$rate = $settings['rates'][ $index ] ?? null;
-			$hours = ( $end - $start ) / HOUR_IN_SECONDS;
-			if ( $start <= time() || '00:00' !== wp_date( 'i:s', $start ) || '00:00' !== wp_date( 'i:s', $end ) || ! is_array( $rate ) || ! self::rate_allows_period( $rate, $start, $end ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
+			if ( $start <= time() || ! is_array( $rate ) || ! self::rate_allows_period( $rate, $start, $end ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) ) {
 				return false;
 			}
 			$holds = self::active_holds();
@@ -631,7 +630,7 @@ final class BIL_WP_Rental {
 		}
 		$hold = self::active_holds()[ $key ] ?? null;
 		if ( is_array( $hold ) ) {
-			$token = '' !== $token ? $token : sanitize_text_field( wp_unslash( $_COOKIE['bil_rental_hold'] ) );
+			$token = '' !== $token ? $token : sanitize_text_field( wp_unslash( $_COOKIE['bil_rental_hold'] ?? '' ) );
 			setcookie( 'bil_rental_hold', $token, array( 'expires' => $hold['expires'], 'path' => '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax' ) );
 		}
 		wp_safe_redirect( $return );
@@ -1257,7 +1256,12 @@ final class BIL_WP_Rental {
 			}
 			$days = $row['days'] ?? array( 1, 2, 3, 4, 5, 6, 7 );
 			if ( is_array( $days ) ) {
-				$days = array_filter( $days, static function ( $day ) { return '' !== $day; } );
+				$days = array_filter(
+					$days,
+					static function ( $day ) {
+						return '' !== $day;
+					}
+				);
 			}
 			if ( ! is_array( $days ) || ! $days || count( $days ) > 7 ) {
 				return null;
@@ -1276,9 +1280,9 @@ final class BIL_WP_Rental {
 				return null;
 			}
 			$rates[] = array(
-				'days' => array_values( array_unique( $normalized_days ) ),
+				'days'       => array_values( array_unique( $normalized_days ) ),
 				'first_hour' => $first_hour,
-				'last_hour' => $last_hour,
+				'last_hour'  => $last_hour,
 				'name'      => $name,
 				'mode'      => $mode,
 				'hours'     => 'hourly' === $mode ? 1 : $hours,
