@@ -15,6 +15,75 @@ final class RentalWooCommerceTest extends TestCase {
         self::assertTrue(BIL_WP_Rental::overlaps(100, 201, 200, 300, 10, true, true));
     }
 
+    public function test_active_hold_blocks_other_browsers_and_expiry_releases_period(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $previous = get_option('bil_rental_holds', false);
+        $settings = get_option('bil_rental_settings', false);
+        $cookies = $_COOKIE;
+        $token = str_repeat('a', 64);
+        $key = hash('sha256', $token);
+        $start = time() + 30 * DAY_IN_SECONDS;
+        $end = $start + HOUR_IN_SECONDS;
+        $hold = ['start' => $start, 'end' => $end, 'rate' => 0, 'version' => str_repeat('b', 64), 'expires' => time() + 1800, 'return' => home_url('/?bil_day=2027-01-12')];
+        try {
+            update_option('bil_rental_settings', ['buffer_hours' => 0]);
+            update_option('bil_rental_holds', [$key => $hold], false);
+            unset($_COOKIE['bil_rental_hold']);
+            self::assertFalse(BIL_WP_Rental::available($start, $end));
+            self::assertFalse(BIL_WP_Rental::available($start, $end, 0, false, true));
+            self::assertTrue(BIL_WP_Rental::available($end, $end + HOUR_IN_SECONDS));
+            self::assertSame(home_url('/'), BIL_WP_Rental::resume_booking(home_url('/')));
+            $_COOKIE['bil_rental_hold'] = str_repeat('c', 64);
+            self::assertFalse(BIL_WP_Rental::available($start, $end, 0, false, true));
+            $_COOKIE['bil_rental_hold'] = $token;
+            self::assertTrue(BIL_WP_Rental::available($start, $end, 0, false, true));
+            self::assertFalse(BIL_WP_Rental::available($start, $end));
+            self::assertSame($hold['return'], BIL_WP_Rental::resume_booking(home_url('/')));
+            $hold['expires'] = time() - 1;
+            update_option('bil_rental_holds', [$key => $hold], false);
+            self::assertTrue(BIL_WP_Rental::available($start, $end));
+            self::assertSame(home_url('/'), BIL_WP_Rental::resume_booking(home_url('/')));
+            $hold['expires'] = time() + 1800;
+            update_option('bil_rental_holds', [$key => $hold], false);
+            delete_option('bil_rental_holds');
+            self::assertTrue(BIL_WP_Rental::available($start, $end));
+        } finally {
+            $_COOKIE = $cookies;
+            foreach (['bil_rental_holds' => $previous, 'bil_rental_settings' => $settings] as $option => $value) {
+                if (false === $value) {
+                    delete_option($option);
+                } else {
+                    update_option($option, $value);
+                }
+            }
+        }
+    }
+
+    public function test_requested_rental_blocks_until_rejected(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $start = time() + 60 * DAY_IN_SECONDS;
+        $end = $start + HOUR_IN_SECONDS;
+        $id = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'post_title' => 'Pending fixture'], true);
+        self::assertIsInt($id);
+        self::assertGreaterThan(0, $id);
+        try {
+            update_post_meta($id, '_bil_rental_start', $start);
+            update_post_meta($id, '_bil_rental_end', $end);
+            self::assertFalse(BIL_WP_Rental::available($start, $end));
+            self::assertTrue(BIL_WP_Rental::available($start, $end, $id));
+            wp_update_post(['ID' => $id, 'post_status' => 'bil_r_rejected']);
+            self::assertTrue(BIL_WP_Rental::available($start, $end));
+        } finally {
+            wp_delete_post($id, true);
+        }
+    }
+
     public function test_only_matching_unpaid_rental_order_can_be_paid(): void {
         self::assertTrue(BIL_WP_Installer::install());
         if (!post_type_exists(BIL_WP_Rental::TYPE)) {
