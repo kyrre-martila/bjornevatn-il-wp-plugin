@@ -280,7 +280,7 @@ final class BIL_WP_Rental {
 		}
 		$next = $first->modify( '+1 month' );
 		// Fetch the occupied intervals once, using the same authoritative availability rules.
-		$intervals = self::calendar_intervals();
+		$intervals = self::calendar_intervals( 0, true );
 		ob_start();
 		echo '<div class="bil-rental-calendar-wrap" id="bil-calendar"><div class="bil-rental-calendar__navigation">';
 		if ( $first > $current ) {
@@ -368,7 +368,7 @@ final class BIL_WP_Rental {
 		}
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only selection; the request handler validates the final POST.
 		if ( isset( $_GET['bil_rental_sent'] ) ) {
-			return '<p role="status">' . esc_html__( 'Forespørselen er sendt. Klubben må godkjenne den før perioden reserveres.', 'bjornevatn-il' ) . '</p>';
+			return '<p role="status">' . esc_html__( 'Forespørselen er sendt. Perioden er reservert i påvente av klubbens behandling.', 'bjornevatn-il' ) . '</p>';
 		}
 		$date = isset( $_GET['bil_day'] ) && is_string( $_GET['bil_day'] ) ? sanitize_text_field( wp_unslash( $_GET['bil_day'] ) ) : '';
 		$day  = DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wp_timezone() );
@@ -517,6 +517,9 @@ final class BIL_WP_Rental {
 	}
 
 	private static function active_holds(): array {
+		// A request may have read the option before acquiring the calendar lock.
+		wp_cache_delete( 'bil_rental_holds', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
 		$holds = get_option( 'bil_rental_holds', array() );
 		return array_filter( is_array( $holds ) ? $holds : array(), static function ( $hold ) {
 			return $hold['expires'] > time();
@@ -552,17 +555,26 @@ final class BIL_WP_Rental {
 			$settings = self::settings();
 			$rate = $settings['rates'][ $index ] ?? null;
 			$hours = ( $end - $start ) / HOUR_IN_SECONDS;
-			if ( ! is_array( $rate ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
+			if ( $start <= time() || '00:00' !== wp_date( 'i:s', $start ) || '00:00' !== wp_date( 'i:s', $end ) || ! is_array( $rate ) || ! hash_equals( self::rate_version( $settings ), $version ) || empty( $settings['product_id'] ) || ! self::valid_product( (int) $settings['product_id'] ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
 				return false;
 			}
 			$holds = self::active_holds();
 			if ( isset( $holds[ $key ] ) ) {
 				return self::matches_hold( $holds[ $key ], $start, $end, $index, $version );
 			}
-			if ( count( $holds ) >= 100 || true !== self::available( $start, $end ) ) {
+			// Limit anonymous holds from one network without storing raw addresses.
+			$address = isset( $_SERVER['REMOTE_ADDR'] ) && is_string( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+			$network = hash_hmac( 'sha256', $address, wp_salt( 'nonce' ) );
+			$count = 0;
+			foreach ( $holds as $hold ) {
+				if ( ( $hold['network'] ?? '' ) === $network ) {
+					++$count;
+				}
+			}
+			if ( $count >= 3 || count( $holds ) >= 100 || true !== self::available( $start, $end ) ) {
 				return false;
 			}
-			$holds[ $key ] = array( 'start' => $start, 'end' => $end, 'rate' => $index, 'version' => $version, 'expires' => time() + 30 * MINUTE_IN_SECONDS, 'return' => $return );
+			$holds[ $key ] = array( 'start' => $start, 'end' => $end, 'rate' => $index, 'version' => $version, 'expires' => time() + 30 * MINUTE_IN_SECONDS, 'return' => $return, 'network' => $network );
 			return update_option( 'bil_rental_holds', $holds, false );
 		} );
 		if ( true !== $result ) {
@@ -689,7 +701,7 @@ final class BIL_WP_Rental {
 		$records  = get_posts(
 			array(
 				'post_type'   => self::TYPE,
-				'post_status' => array_merge( self::blocking_statuses(), array( 'bil_r_requested' ) ),
+				'post_status' => self::blocking_statuses(),
 				'numberposts' => -1,
 				'meta_query'  => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Bounded calendar interval.
 					array(
@@ -1271,7 +1283,7 @@ final class BIL_WP_Rental {
 	}
 
 	public static function blocking_statuses(): array {
-		return array( 'bil_r_unpaid', 'bil_r_confirmed', 'bil_r_blocked', 'bil_r_completed' );
+		return array( 'bil_r_requested', 'bil_r_unpaid', 'bil_r_confirmed', 'bil_r_blocked', 'bil_r_completed' );
 	}
 
 	/** Half-open intervals: touching endpoints are allowed when the buffer is zero. */
@@ -1318,13 +1330,14 @@ final class BIL_WP_Rental {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read uncached reservation intervals and detect malformed records.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT p.ID, p.post_status, s.meta_value AS starts, e.meta_value AS ends FROM %i p LEFT JOIN %i s ON s.post_id = p.ID AND s.meta_key = %s LEFT JOIN %i e ON e.post_id = p.ID AND e.meta_key = %s WHERE p.post_type = %s AND p.post_status IN (%s, %s, %s, %s) AND p.ID <> %d',
+				'SELECT p.ID, p.post_status, s.meta_value AS starts, e.meta_value AS ends FROM %i p LEFT JOIN %i s ON s.post_id = p.ID AND s.meta_key = %s LEFT JOIN %i e ON e.post_id = p.ID AND e.meta_key = %s WHERE p.post_type = %s AND p.post_status IN (%s, %s, %s, %s, %s) AND p.ID <> %d',
 				$wpdb->posts,
 				$wpdb->postmeta,
 				'_bil_rental_start',
 				$wpdb->postmeta,
 				'_bil_rental_end',
 				self::TYPE,
+				'bil_r_requested',
 				'bil_r_unpaid',
 				'bil_r_confirmed',
 				'bil_r_blocked',
