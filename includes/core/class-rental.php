@@ -256,6 +256,7 @@ final class BIL_WP_Rental {
 
 	/** Public output contains only availability, never booking records or customer data. */
 	public static function calendar_shortcode(): string {
+		wp_enqueue_script( 'bil-rental', plugins_url( '../../assets/js/bil-rental.js', __FILE__ ), array(), BIL_WP_VERSION, true );
 		if ( ! BIL_WP_Installer::ready() ) {
 			return '';
 		}
@@ -369,7 +370,7 @@ final class BIL_WP_Rental {
 		$day  = DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wp_timezone() );
 		$today = current_datetime()->setTime( 0, 0 );
 		if ( ! $day || $day->format( 'Y-m-d' ) !== $date || $day < $today || $day >= $today->modify( 'first day of this month' )->modify( '+25 months' ) ) {
-			return '<p>' . esc_html__( 'Velg en dato i kalenderen.', 'bjornevatn-il' ) . '</p>';
+			return '<div class="bil-rental-form-wrap" id="bil-booking"><p>' . esc_html__( 'Velg en dato i kalenderen.', 'bjornevatn-il' ) . '</p></div>';
 		}
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact integer validation.
 		$index = self::integer( wp_unslash( $_GET['bil_rate'] ?? '' ), 19 );
