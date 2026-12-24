@@ -439,7 +439,7 @@ final class BIL_WP_Rental {
 		echo self::resume_notice(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped markup from resume_notice.
 		echo '<h3>' . esc_html( wp_date( 'l j. F Y', $day->getTimestamp() ) ) . '</h3>';
 		foreach ( $slots as $key => $times ) {
-			$rate = $rates[ $key ];
+			$rate     = $rates[ $key ];
 			$duration = 'hourly' === $rate['mode'] ? __( 'Velg antall timer', 'bjornevatn-il' ) : sprintf( __( '%d timer', 'bjornevatn-il' ), $rate['hours'] );
 			$price    = number_format_i18n( $rate['price_ore'] / 100, 0 ) . ' kr' . ( 'hourly' === $rate['mode'] ? '/time' : '' );
 			$selected = $index === $key;
@@ -452,19 +452,19 @@ final class BIL_WP_Rental {
 			$rate     = $rates[ $index ];
 			$hourly   = 'hourly' === $rate['mode'];
 			$rate_url = add_query_arg( 'bil_rate', $index, $base );
-			echo '<h4>' . esc_html( $rate['name'] ) . '</h4><p>' . esc_html__( 'Velg starttid', 'bjornevatn-il' ) . '</p><div class="bil-rental-slots">';
+			echo '<h4>' . esc_html( $rate['name'] ) . '</h4><label for="bil-rental-start">' . esc_html__( 'Velg starttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-start" class="bil-rental-time-select"><option value="">' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
 			foreach ( $slots[ $index ] as $from ) {
 				$args = array( 'bil_start' => $from );
 				if ( ! $hourly ) {
 					$args['bil_end'] = $from + (int) $rate['hours'] * HOUR_IN_SECONDS;
 				}
-				echo '<a href="' . esc_url( add_query_arg( $args, $rate_url ) . '#bil-booking' ) . '">' . esc_html( wp_date( 'H:i', $from ) ) . '</a> ';
+				echo '<option value="' . esc_url( add_query_arg( $args, $rate_url ) . '#bil-booking' ) . '"' . selected( $start, $from, false ) . '>' . esc_html( wp_date( 'H:i', $from ) ) . '</option>';
 			}
-			echo '</div>';
+			echo '</select>';
 			if ( in_array( $start, $slots[ $index ], true ) ) {
 				$ends = array();
 				if ( $hourly ) {
-					echo '<p>' . esc_html__( 'Velg sluttid', 'bjornevatn-il' ) . '</p><div class="bil-rental-slots">';
+					echo '<label for="bil-rental-end">' . esc_html__( 'Velg sluttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-end" class="bil-rental-time-select"><option value="">' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
 					$midnight = $day->modify( '+1 day' )->getTimestamp();
 					for ( $to = $start + HOUR_IN_SECONDS; $to <= $midnight; $to += HOUR_IN_SECONDS ) {
 						if ( ! self::period_free( $start, $to, $intervals ) ) {
@@ -478,9 +478,9 @@ final class BIL_WP_Rental {
 							),
 							$rate_url
 						);
-						echo '<a href="' . esc_url( $url . '#bil-booking' ) . '">' . esc_html( wp_date( 'H:i', $to ) ) . '</a> ';
+						echo '<option value="' . esc_url( $url . '#bil-booking' ) . '"' . selected( $end, $to, false ) . '>' . esc_html( wp_date( 'H:i', $to ) . ( $to === $midnight ? ' (' . __( 'neste dag', 'bjornevatn-il' ) . ')' : '' ) ) . '</option>';
 					}
-					echo '</div>';
+					echo '</select>';
 				} else {
 					$ends[] = $start + (int) $rate['hours'] * HOUR_IN_SECONDS;
 				}
