@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1 — 2026-12-24
+
+- Add date-first rental selection, asynchronous calendar navigation and server-calculated quotes.
+- Add expiring browser-owned holds, countdown, cancellation and account return; reserve submitted requests until club review.
+- Apply cleanup buffer only after rentals, not club blocks.
+- Add hold ownership, expiry and request availability regression coverage and package the rental navigation script.
+
 ## 0.7.0 — 2026-12-23
 
 - Add private clubhouse rental records, configurable rates and buffer, availability calendar, manual bookings and blocked periods.
