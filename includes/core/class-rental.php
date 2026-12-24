@@ -520,9 +520,9 @@ final class BIL_WP_Rental {
 		return preg_match( '/^[a-f0-9]{64}$/D', $token ) ? hash( 'sha256', $token ) : '';
 	}
 
-	public static function resume_booking( string $redirect ): string {
+	public static function resume_booking( $redirect ) {
 		$hold = self::active_holds()[ self::hold_key() ] ?? null;
-		return is_array( $hold ) && ! empty( $hold['return'] ) ? wp_validate_redirect( $hold['return'], $redirect ) : $redirect;
+		return is_array( $hold ) && ! empty( $hold['return'] ) ? wp_validate_redirect( $hold['return'], is_string( $redirect ) ? $redirect : home_url( '/' ) ) : $redirect;
 	}
 
 	public static function cancel_hold_handler(): void {
@@ -667,7 +667,7 @@ final class BIL_WP_Rental {
 					return new WP_Error( 'bil_rental_quote_changed', __( 'Prisene er endret. Last inn skjemaet på nytt.', 'bjornevatn-il' ) );
 				}
 				$hours = ( $end - $start ) / HOUR_IN_SECONDS;
-				if ( ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || ! self::rate_allows_period( $rate, $start, $end ) || $hours > 168 || floor( $hours ) !== (float) $hours || ( 'fixed' === $rate['mode'] && (float) $hours !== (float) $rate['hours'] ) ) {
+				if ( $start <= time() || ! $product || ! self::valid_product( $product ) || ! is_array( $rate ) || ! self::rate_allows_period( $rate, $start, $end ) ) {
 					return new WP_Error( 'bil_rental_rate', __( 'Velg en gyldig leietype og varighet i hele timer.', 'bjornevatn-il' ) );
 				}
 				$holds = self::active_holds();
