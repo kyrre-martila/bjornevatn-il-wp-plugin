@@ -434,37 +434,45 @@ final class BIL_WP_Rental {
 				}
 			}
 		}
+		$hold   = self::active_holds()[ self::hold_key() ] ?? null;
+		$locked = null !== $index && null !== $start && null !== $end && isset( $slots[ $index ] ) && self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) );
 		ob_start();
 		echo '<div class="bil-rental-form-wrap" id="bil-booking">';
-		echo self::resume_notice(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped markup from resume_notice.
-		echo '<h3>' . esc_html( wp_date( 'l j. F Y', $day->getTimestamp() ) ) . '</h3>';
-		foreach ( $slots as $key => $times ) {
-			$rate     = $rates[ $key ];
-			$duration = 'hourly' === $rate['mode'] ? __( 'Velg antall timer', 'bjornevatn-il' ) : sprintf( __( '%d timer', 'bjornevatn-il' ), $rate['hours'] );
-			$price    = number_format_i18n( $rate['price_ore'] / 100, 0 ) . ' kr' . ( 'hourly' === $rate['mode'] ? '/time' : '' );
-			$selected = $index === $key;
-			echo '<p><a class="bil-rental-rate' . ( $selected ? ' bil-rental-rate--selected' : '' ) . '" ' . ( $selected ? 'aria-current="true" ' : '' ) . 'href="' . esc_url( add_query_arg( 'bil_rate', $key, $base ) . '#bil-booking' ) . '"><span class="bil-rental-rate__details"><span class="bil-rental-rate__name">' . esc_html( $rate['name'] ) . '</span><small class="bil-rental-rate__duration">' . esc_html( $duration ) . '</small></span><span class="bil-rental-rate__price">' . esc_html( $price ) . '</span></a></p>';
-		}
-		if ( ! $slots ) {
-			echo '<p>' . esc_html__( 'Ingen ledige leieperioder denne dagen.', 'bjornevatn-il' ) . '</p>';
+		if ( ! $locked ) {
+			echo self::resume_notice(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped markup from resume_notice.
+			echo '<h3>' . esc_html( wp_date( 'l j. F Y', $day->getTimestamp() ) ) . '</h3>';
+			foreach ( $slots as $key => $times ) {
+				$rate     = $rates[ $key ];
+				$duration = 'hourly' === $rate['mode'] ? __( 'Velg antall timer', 'bjornevatn-il' ) : sprintf( __( '%d timer', 'bjornevatn-il' ), $rate['hours'] );
+				$price    = number_format_i18n( $rate['price_ore'] / 100, 0 ) . ' kr' . ( 'hourly' === $rate['mode'] ? '/time' : '' );
+				$selected = $index === $key;
+				echo '<p><a class="bil-rental-rate' . ( $selected ? ' bil-rental-rate--selected' : '' ) . '" ' . ( $selected ? 'aria-current="true" ' : '' ) . 'href="' . esc_url( add_query_arg( 'bil_rate', $key, $base ) . '#bil-booking' ) . '"><span class="bil-rental-rate__details"><span class="bil-rental-rate__name">' . esc_html( $rate['name'] ) . '</span><small class="bil-rental-rate__duration">' . esc_html( $duration ) . '</small></span><span class="bil-rental-rate__price">' . esc_html( $price ) . '</span></a></p>';
+			}
+			if ( ! $slots ) {
+				echo '<p>' . esc_html__( 'Ingen ledige leieperioder denne dagen.', 'bjornevatn-il' ) . '</p>';
+			}
 		}
 		if ( null !== $index && isset( $slots[ $index ] ) ) {
 			$rate     = $rates[ $index ];
 			$hourly   = 'hourly' === $rate['mode'];
 			$rate_url = add_query_arg( 'bil_rate', $index, $base );
-			echo '<h4>' . esc_html( $rate['name'] ) . '</h4><label for="bil-rental-start">' . esc_html__( 'Velg starttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-start" class="bil-rental-time-select"><option value="">' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
-			foreach ( $slots[ $index ] as $from ) {
-				$args = array( 'bil_start' => $from );
-				if ( ! $hourly ) {
-					$args['bil_end'] = $from + (int) $rate['hours'] * HOUR_IN_SECONDS;
+			if ( ! $locked ) {
+				echo '<h4>' . esc_html( $rate['name'] ) . '</h4><label for="bil-rental-start">' . esc_html__( 'Velg starttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-start" class="bil-rental-time-select"><option value="">' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
+				foreach ( $slots[ $index ] as $from ) {
+					$args = array( 'bil_start' => $from );
+					if ( ! $hourly ) {
+						$args['bil_end'] = $from + (int) $rate['hours'] * HOUR_IN_SECONDS;
+					}
+					echo '<option value="' . esc_url( add_query_arg( $args, $rate_url ) . '#bil-booking' ) . '"' . selected( $start, $from, false ) . '>' . esc_html( wp_date( 'H:i', $from ) ) . '</option>';
 				}
-				echo '<option value="' . esc_url( add_query_arg( $args, $rate_url ) . '#bil-booking' ) . '"' . selected( $start, $from, false ) . '>' . esc_html( wp_date( 'H:i', $from ) ) . '</option>';
+				echo '</select>';
 			}
-			echo '</select>';
 			if ( in_array( $start, $slots[ $index ], true ) ) {
 				$ends = array();
 				if ( $hourly ) {
-					echo '<label for="bil-rental-end">' . esc_html__( 'Velg sluttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-end" class="bil-rental-time-select"><option value="">' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
+					if ( ! $locked ) {
+						echo '<label for="bil-rental-end">' . esc_html__( 'Velg sluttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-end" class="bil-rental-time-select"><option value="">' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
+					}
 					$midnight = $day->modify( '+1 day' )->getTimestamp();
 					for ( $to = $start + HOUR_IN_SECONDS; $to <= $midnight; $to += HOUR_IN_SECONDS ) {
 						if ( ! self::period_free( $start, $to, $intervals ) ) {
@@ -478,9 +486,13 @@ final class BIL_WP_Rental {
 							),
 							$rate_url
 						);
-						echo '<option value="' . esc_url( $url . '#bil-booking' ) . '"' . selected( $end, $to, false ) . '>' . esc_html( wp_date( 'H:i', $to ) . ( $to === $midnight ? ' (' . __( 'neste dag', 'bjornevatn-il' ) . ')' : '' ) ) . '</option>';
+						if ( ! $locked ) {
+							echo '<option value="' . esc_url( $url . '#bil-booking' ) . '"' . selected( $end, $to, false ) . '>' . esc_html( wp_date( 'H:i', $to ) . ( $to === $midnight ? ' (' . __( 'neste dag', 'bjornevatn-il' ) . ')' : '' ) ) . '</option>';
+						}
 					}
-					echo '</select>';
+					if ( ! $locked ) {
+						echo '</select>';
+					}
 				} else {
 					$ends[] = $start + (int) $rate['hours'] * HOUR_IN_SECONDS;
 				}
@@ -493,15 +505,15 @@ final class BIL_WP_Rental {
 						),
 						$rate_url
 					) . '#bil-booking';
-					echo '<p>' . esc_html( wp_date( 'd.m.Y H:i', $start ) . ' – ' . wp_date( 'd.m.Y H:i', $end ) ) . '</p><p><strong>' . esc_html( number_format_i18n( $price / 100, 0 ) . ' kr' ) . '</strong></p>';
-					$hold = self::active_holds()[ self::hold_key() ] ?? null;
-					if ( self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) ) ) {
+					echo '<section class="bil-rental-summary"><h3>' . esc_html__( 'Din leieperiode', 'bjornevatn-il' ) . '</h3><p>' . esc_html( $rate['name'] ) . '</p><dl><dt>' . esc_html__( 'Fra', 'bjornevatn-il' ) . '</dt><dd>' . esc_html( wp_date( 'l j. F Y H:i', $start ) ) . '</dd><dt>' . esc_html__( 'Til', 'bjornevatn-il' ) . '</dt><dd>' . esc_html( wp_date( 'l j. F Y H:i', $end ) ) . '</dd><dt>' . esc_html__( 'Varighet', 'bjornevatn-il' ) . '</dt><dd>' . esc_html( number_format_i18n( ( $end - $start ) / HOUR_IN_SECONDS ) . ' timer' ) . '</dd><dt>' . esc_html__( 'Totalpris', 'bjornevatn-il' ) . '</dt><dd class="bil-rental-summary__price">' . esc_html( number_format_i18n( $price / 100, 0 ) . ' kr' ) . '</dd></dl></section>';
+					if ( $locked ) {
+						echo '<p><a href="' . esc_url( $rate_url . '#bil-booking' ) . '">' . esc_html__( 'Endre leieperiode', 'bjornevatn-il' ) . '</a></p>';
 						echo '<p class="bil-rental-countdown" data-remaining="' . esc_attr( (string) max( 0, $hold['expires'] - time() ) ) . '">' . esc_html__( 'Tid igjen til å fullføre', 'bjornevatn-il' ) . ' <time>' . esc_html( wp_date( 'H:i', $hold['expires'] ) ) . '</time></p>';
 						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_hold"><input type="hidden" name="return" value="' . esc_attr( $base . '#bil-booking' ) . '">';
 						wp_nonce_field( 'bil_cancel_hold' );
 						echo '<button type="submit">' . esc_html__( 'Avbryt reservasjon', 'bjornevatn-il' ) . '</button></form>';
 					}
-					if ( ! self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) ) ) {
+					if ( ! $locked ) {
 						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_hold_rental">';
 						wp_nonce_field( 'bil_hold_rental' );
 						foreach ( array(
