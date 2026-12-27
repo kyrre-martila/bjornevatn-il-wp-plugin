@@ -3,6 +3,7 @@
 ## 0.7.3 — 2026-12-27
 
 - Group rental request and cancellation actions after the request fields with native form association and logical keyboard order.
+- Move rental settings into a dedicated tab under Bjørnevatn IL settings, preserving the existing data and separate save workflows.
 
 ## 0.7.2 — 2026-12-27
 

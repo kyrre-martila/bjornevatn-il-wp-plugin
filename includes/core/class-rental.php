@@ -831,7 +831,6 @@ final class BIL_WP_Rental {
 	public static function settings_menu(): void {
 		add_submenu_page( 'edit.php?post_type=' . self::TYPE, __( 'Kalender', 'bjornevatn-il' ), __( 'Kalender', 'bjornevatn-il' ), 'bil_manage_settings', 'bil-rental-calendar', array( self::class, 'calendar_page' ) );
 		add_submenu_page( 'edit.php?post_type=' . self::TYPE, __( 'Registrer utleie', 'bjornevatn-il' ), __( 'Registrer utleie', 'bjornevatn-il' ), 'bil_manage_settings', 'bil-rental-create', array( self::class, 'create_page' ) );
-		add_submenu_page( 'edit.php?post_type=' . self::TYPE, __( 'Utleieinnstillinger', 'bjornevatn-il' ), __( 'Innstillinger', 'bjornevatn-il' ), 'bil_manage_settings', 'bil-rental-settings', array( self::class, 'settings_page' ) );
 	}
 
 	/** Admin-only monthly calendar. Dates are displayed in the site timezone. */
@@ -1292,12 +1291,11 @@ final class BIL_WP_Rental {
 		exit;
 	}
 
-	public static function settings_page(): void {
+	public static function render_settings(): void {
 		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
 			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
 		}
 		$settings = self::settings();
-		echo '<div class="wrap"><h1>' . esc_html__( 'Utleieinnstillinger', 'bjornevatn-il' ) . '</h1>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_save_rental_settings">';
 		wp_nonce_field( 'bil_save_rental_settings' );
 		echo '<p><label for="bil-rental-product">' . esc_html__( 'WooCommerce-produkt', 'bjornevatn-il' ) . '</label> <select id="bil-rental-product" name="product_id"><option value="0">' . esc_html__( 'Ikke valgt', 'bjornevatn-il' ) . '</option>';
@@ -1328,7 +1326,7 @@ final class BIL_WP_Rental {
 		echo '<p><label for="bil-rental-buffer">' . esc_html__( 'Timer mellom bookinger', 'bjornevatn-il' ) . '</label> <input id="bil-rental-buffer" type="number" name="buffer_hours" min="0" max="168" step="1" required value="' . esc_attr( (string) ( $settings['buffer_hours'] ?? 0 ) ) . '"></p>';
 		self::rate_fields( $settings['rates'] ?? array() );
 		submit_button();
-		echo '</form></div>';
+		echo '</form>';
 	}
 
 	/** Fixed packages use a duration in hours; hourly rates use whole hours. */
@@ -1452,7 +1450,7 @@ final class BIL_WP_Rental {
 		if ( is_wp_error( $result ) ) {
 			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 503 ) );
 		}
-		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-settings' ) );
+		wp_safe_redirect( admin_url( 'admin.php?page=bil&tab=rental' ) );
 		exit;
 	}
 

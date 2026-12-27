@@ -44,9 +44,26 @@ final class BIL_WP_Admin {
 
 	public static function settings(): void {
 		self::authorize();
-		$settings = get_option( 'bil_settings', array() );
 		echo '<div class="wrap"><h1>' . esc_html__( 'Innstillinger', 'bjornevatn-il' ) . '</h1>';
 		if ( BIL_WP_Installer::ready() ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only tab navigation.
+			$tab  = isset( $_GET['tab'] ) && is_string( $_GET['tab'] ) && 'rental' === sanitize_key( wp_unslash( $_GET['tab'] ) ) ? 'rental' : 'general';
+			$tabs = array(
+				'general' => __( 'Generelt', 'bjornevatn-il' ),
+				'rental'  => __( 'Utleie', 'bjornevatn-il' ),
+			);
+			echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__( 'Innstillinger', 'bjornevatn-il' ) . '">';
+			foreach ( $tabs as $key => $label ) {
+				$active = $key === $tab;
+				echo '<a class="nav-tab' . ( $active ? ' nav-tab-active' : '' ) . '" href="' . esc_url( add_query_arg( 'tab', $key, admin_url( 'admin.php?page=bil' ) ) ) . '"' . ( $active ? ' aria-current="page"' : '' ) . '>' . esc_html( $label ) . '</a>';
+			}
+			echo '</nav>';
+			if ( 'rental' === $tab ) {
+				BIL_WP_Rental::render_settings();
+				echo '</div>';
+				return;
+			}
+			$settings = get_option( 'bil_settings', array() );
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_save_settings">';
 			wp_nonce_field( 'bil_save_settings' );
 			echo '<p><label for="bil-club-name">' . esc_html__( 'Klubbnavn', 'bjornevatn-il' ) . '</label> <input id="bil-club-name" name="club_name" maxlength="120" required value="' . esc_attr( $settings['club_name'] ?? '' ) . '"></p>';
