@@ -197,6 +197,89 @@ final class RentalWooCommerceTest extends TestCase {
         }
     }
 
+    public function test_admin_rental_review_is_in_list_and_not_calendar(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        require_once ABSPATH . 'wp-admin/includes/screen.php';
+        require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+        $previous = get_current_user_id();
+        $query = $GLOBALS['wp_query'];
+        $screen = get_current_screen();
+        $previousGet = $_GET;
+        $customer = wp_insert_user([
+            'user_login' => 'rental_review_' . wp_generate_password(12, false),
+            'user_pass' => wp_generate_password(),
+            'user_email' => 'review@example.test',
+            'display_name' => 'review@example.test',
+            'role' => 'subscriber',
+        ]);
+        self::assertIsInt($customer);
+        $id = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'post_author' => $customer, 'post_title' => 'Weekend review fixture'], true);
+        self::assertIsInt($id);
+        $capture = static function (callable $render): string {
+            ob_start();
+            try {
+                $render();
+                return (string) ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+        };
+        try {
+            update_user_meta($customer, 'billing_first_name', 'Test');
+            update_user_meta($customer, 'billing_last_name', 'Customer');
+            update_user_meta($customer, 'billing_phone', '12345678');
+            $start = current_datetime()->modify('+60 days')->setTime(10, 0);
+            update_post_meta($id, '_bil_rental_customer_id', $customer);
+            update_post_meta($id, '_bil_rental_start', $start->getTimestamp());
+            update_post_meta($id, '_bil_rental_end', $start->modify('+48 hours')->getTimestamp());
+            update_post_meta($id, '_bil_rental_customer_note', 'Review purpose');
+            update_post_meta($id, '_bil_rental_price_ore', 700000);
+            wp_set_current_user((int) get_user_by('login', 'bil_test')->ID);
+            set_current_screen('edit-bil_rental');
+            self::assertFalse(current_user_can('edit_post', $id));
+            $columns = apply_filters('manage_bil_rental_posts_columns', ['title' => 'Title']);
+            self::assertSame(['bil_rental_details'], array_keys($columns));
+            $html = $capture(static fn () => do_action('manage_bil_rental_posts_custom_column', 'bil_rental_details', $id));
+            self::assertStringContainsString('Test Customer', $html);
+            self::assertStringContainsString('12345678', $html);
+            self::assertSame(1, substr_count($html, 'review@example.test'));
+            self::assertStringContainsString('Review purpose', $html);
+            self::assertStringContainsString('form="bil-rental-action-' . $id . '"', $html);
+            self::assertStringContainsString('value="approve"', $html);
+            self::assertStringContainsString('value="reject"', $html);
+            self::assertStringNotContainsString('<form', $html);
+            $GLOBALS['wp_query'] = new WP_Query(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'p' => $id]);
+            $forms = $capture(static fn () => do_action('admin_footer-edit.php'));
+            self::assertStringContainsString('id="bil-rental-action-' . $id . '"', $forms);
+            self::assertStringContainsString('value="bil_decide_rental"', $forms);
+            self::assertStringContainsString('value="' . wp_create_nonce('bil_decide_rental_' . $id) . '"', $forms);
+            $_GET = ['month' => $start->format('Y-m')];
+            $calendar = $capture(static fn () => BIL_WP_Rental::calendar_page());
+            self::assertStringContainsString('Weekend review fixture', $calendar);
+            self::assertStringNotContainsString('bil_decide_rental', $calendar);
+            self::assertStringNotContainsString('12345678', $calendar);
+            wp_set_current_user($customer);
+            self::assertSame('', $capture(static fn () => BIL_WP_Rental::admin_column('bil_rental_details', $id)));
+            self::assertSame('', $capture(static fn () => BIL_WP_Rental::admin_decision_forms()));
+            wp_set_current_user((int) get_user_by('login', 'bil_test')->ID);
+            wp_update_post(['ID' => $id, 'post_status' => 'bil_r_unpaid']);
+            $html = $capture(static fn () => BIL_WP_Rental::admin_column('bil_rental_details', $id));
+            self::assertStringNotContainsString('value="approve"', $html);
+            self::assertStringContainsString('name="payment_checked" value="1" required', $html);
+        } finally {
+            wp_set_current_user($previous);
+            $GLOBALS['wp_query'] = $query;
+            $GLOBALS['current_screen'] = $screen;
+            $_GET = $previousGet;
+            wp_delete_post($id, true);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($customer);
+        }
+    }
+
     public function test_requested_rental_blocks_until_rejected(): void {
         self::assertTrue(BIL_WP_Installer::install());
         if (!post_type_exists(BIL_WP_Rental::TYPE)) {
