@@ -34,6 +34,10 @@ final class RentalWooCommerceTest extends TestCase {
         $query = $_GET;
         $cookies = $_COOKIE;
         $user = get_current_user_id();
+        $previousPost = $GLOBALS['post'] ?? null;
+        $page = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Rental booking test page'], true);
+        self::assertIsInt($page);
+        $GLOBALS['post'] = get_post($page);
         $product = new WC_Product_Simple();
         $product->set_name('Booking UI fixture');
         $product->set_status('publish');
@@ -48,6 +52,7 @@ final class RentalWooCommerceTest extends TestCase {
             $end = $start + 2 * HOUR_IN_SECONDS;
             $settings = ['product_id' => $product->get_id(), 'buffer_hours' => 0, 'rates' => [
                 ['name' => 'Hourly fixture', 'mode' => 'hourly', 'hours' => 1, 'price_ore' => 30000, 'first_hour' => 16, 'last_hour' => 16],
+                ['name' => 'Weekend fixture', 'mode' => 'fixed', 'hours' => 48, 'price_ore' => 480000, 'first_hour' => 16, 'last_hour' => 16],
             ]];
             update_option('bil_rental_settings', $settings);
             delete_option('bil_rental_holds');
@@ -60,6 +65,16 @@ final class RentalWooCommerceTest extends TestCase {
             self::assertStringContainsString('bil-rental-rate--selected', $html);
             self::assertStringContainsString('bil-rental-summary__price">600 kr', $html);
             self::assertStringContainsString('value="bil_hold_rental"', $html);
+            $_GET['bil_rate'] = '1';
+            $_GET['bil_end'] = (string) ($start + 48 * HOUR_IN_SECONDS);
+            $html = BIL_WP_Rental::form_shortcode();
+            self::assertStringContainsString('id="bil-rental-start"', $html);
+            self::assertStringNotContainsString('id="bil-rental-end"', $html);
+            self::assertStringContainsString('48 timer', $html);
+            self::assertStringContainsString('bil-rental-summary__price">' . esc_html(number_format_i18n(4800, 0) . ' kr'), $html);
+            self::assertStringContainsString('value="bil_hold_rental"', $html);
+            $_GET['bil_rate'] = '0';
+            $_GET['bil_end'] = (string) $end;
             $token = str_repeat('d', 64);
             $hold = ['start' => $start, 'end' => $end, 'rate' => 0,
                 'version' => hash('sha256', (string) wp_json_encode([$settings['product_id'], $settings['rates']])),
@@ -71,6 +86,11 @@ final class RentalWooCommerceTest extends TestCase {
             self::assertStringNotContainsString('id="bil-rental-start"', $html);
             self::assertStringNotContainsString('id="bil-rental-end"', $html);
             self::assertStringNotContainsString('value="bil_hold_rental"', $html);
+            $_GET['bil_day'] = $day->modify('+1 day')->format('Y-m-d');
+            $html = BIL_WP_Rental::form_shortcode();
+            self::assertStringContainsString('id="bil-rental-start"', $html);
+            self::assertStringNotContainsString('bil-rental-countdown', $html);
+            $_GET['bil_day'] = $day->format('Y-m-d');
             unset($_GET['bil_start'], $_GET['bil_end']);
             self::assertStringContainsString('id="bil-rental-start"', BIL_WP_Rental::form_shortcode());
             self::assertSame($hold, get_option('bil_rental_holds')[hash('sha256', $token)]);
@@ -85,6 +105,8 @@ final class RentalWooCommerceTest extends TestCase {
             $_COOKIE = $cookies;
             wp_set_current_user($user);
             $product->delete(true);
+            $GLOBALS['post'] = $previousPost;
+            wp_delete_post($page, true);
             foreach (['bil_rental_settings' => $previous, 'bil_rental_holds' => $holds] as $option => $value) {
                 if (false === $value) {
                     delete_option($option);

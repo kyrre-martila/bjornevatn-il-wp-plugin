@@ -383,6 +383,7 @@ final class BIL_WP_Rental {
 	}
 
 	public static function form_shortcode(): string {
+		wp_enqueue_script( 'bil-rental', plugins_url( 'assets/js/bil-rental.js', BIL_WP_FILE ), array(), BIL_WP_VERSION, true );
 		if ( ! BIL_WP_Installer::ready() ) {
 			return '';
 		}
@@ -435,15 +436,20 @@ final class BIL_WP_Rental {
 			}
 		}
 		$hold   = self::active_holds()[ self::hold_key() ] ?? null;
-		$locked = null !== $index && null !== $start && null !== $end && isset( $slots[ $index ] ) && self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) );
+		$locked = null !== $index && null !== $start && null !== $end && isset( $slots[ $index ] )
+			&& in_array( $start, $slots[ $index ], true )
+			&& self::rate_allows_period( $rates[ $index ], $start, $end )
+			&& self::period_free( $start, $end, $intervals )
+			&& self::matches_hold( $hold, $start, $end, $index, self::rate_version( $settings ) );
 		ob_start();
 		echo '<div class="bil-rental-form-wrap" id="bil-booking">';
 		if ( ! $locked ) {
 			echo self::resume_notice(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped markup from resume_notice.
 			echo '<h3>' . esc_html( wp_date( 'l j. F Y', $day->getTimestamp() ) ) . '</h3>';
 			foreach ( $slots as $key => $times ) {
-				$rate     = $rates[ $key ];
-				$duration = 'hourly' === $rate['mode'] ? __( 'Velg antall timer', 'bjornevatn-il' ) : sprintf( __( '%d timer', 'bjornevatn-il' ), $rate['hours'] );
+				$rate = $rates[ $key ];
+				/* translators: %d: rental duration in hours. */
+				$duration = 'hourly' === $rate['mode'] ? __( 'Velg antall timer', 'bjornevatn-il' ) : sprintf( _n( '%d time', '%d timer', $rate['hours'], 'bjornevatn-il' ), $rate['hours'] );
 				$price    = number_format_i18n( $rate['price_ore'] / 100, 0 ) . ' kr' . ( 'hourly' === $rate['mode'] ? '/time' : '' );
 				$selected = $index === $key;
 				echo '<p><a class="bil-rental-rate' . ( $selected ? ' bil-rental-rate--selected' : '' ) . '" ' . ( $selected ? 'aria-current="true" ' : '' ) . 'href="' . esc_url( add_query_arg( 'bil_rate', $key, $base ) . '#bil-booking' ) . '"><span class="bil-rental-rate__details"><span class="bil-rental-rate__name">' . esc_html( $rate['name'] ) . '</span><small class="bil-rental-rate__duration">' . esc_html( $duration ) . '</small></span><span class="bil-rental-rate__price">' . esc_html( $price ) . '</span></a></p>';
@@ -457,7 +463,7 @@ final class BIL_WP_Rental {
 			$hourly   = 'hourly' === $rate['mode'];
 			$rate_url = add_query_arg( 'bil_rate', $index, $base );
 			if ( ! $locked ) {
-				echo '<h4>' . esc_html( $rate['name'] ) . '</h4><label for="bil-rental-start">' . esc_html__( 'Velg starttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-start" class="bil-rental-time-select"><option value="">' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
+				echo '<h4>' . esc_html( $rate['name'] ) . '</h4><label for="bil-rental-start">' . esc_html__( 'Velg starttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-start" class="bil-rental-time-select"><option value="" disabled' . selected( in_array( $start, $slots[ $index ], true ), false, false ) . '>' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
 				foreach ( $slots[ $index ] as $from ) {
 					$args = array( 'bil_start' => $from );
 					if ( ! $hourly ) {
@@ -471,7 +477,7 @@ final class BIL_WP_Rental {
 				$ends = array();
 				if ( $hourly ) {
 					if ( ! $locked ) {
-						echo '<label for="bil-rental-end">' . esc_html__( 'Velg sluttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-end" class="bil-rental-time-select"><option value="">' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
+						echo '<label for="bil-rental-end">' . esc_html__( 'Velg sluttid', 'bjornevatn-il' ) . '</label><select id="bil-rental-end" class="bil-rental-time-select"><option value="" disabled' . selected( null !== $end && self::rate_allows_period( $rate, $start, $end ) && self::period_free( $start, $end, $intervals ), false, false ) . '>' . esc_html__( 'Velg tidspunkt', 'bjornevatn-il' ) . '</option>';
 					}
 					$midnight = $day->modify( '+1 day' )->getTimestamp();
 					for ( $to = $start + HOUR_IN_SECONDS; $to <= $midnight; $to += HOUR_IN_SECONDS ) {

@@ -20,14 +20,14 @@
     }
     countdown();
     function focusBooking(form) {
-        const target = form.querySelector('.bil-rental-summary, #bil-rental-end, #bil-rental-start') || form;
+        const target = form.querySelector('.bil-rental-summary') || form.querySelector('#bil-rental-end') || form.querySelector('#bil-rental-start') || form;
         if (!target.matches('select')) target.tabIndex = -1;
         target.focus({ preventScroll: true });
         target.scrollIntoView({ block: 'start' });
     }
     window.addEventListener('load', () => {
         const form = document.querySelector('.bil-rental-form-wrap');
-        if (form && location.hash === '#bil-booking' && form.querySelector('.bil-rental-countdown')) {
+        if (form && location.hash === '#bil-booking') {
             focusBooking(form);
         }
     });
