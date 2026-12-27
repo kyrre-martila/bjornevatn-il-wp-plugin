@@ -24,6 +24,77 @@ final class RentalWooCommerceTest extends TestCase {
         self::assertNull(BIL_WP_Rental::normalize_rates([$row]));
     }
 
+    public function test_booking_selection_and_owned_hold_rendering(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $previous = get_option('bil_rental_settings', false);
+        $holds = get_option('bil_rental_holds', false);
+        $query = $_GET;
+        $cookies = $_COOKIE;
+        $user = get_current_user_id();
+        $product = new WC_Product_Simple();
+        $product->set_name('Booking UI fixture');
+        $product->set_status('publish');
+        $product->set_virtual(true);
+        $product->set_catalog_visibility('hidden');
+        $product->set_sold_individually(true);
+        $product->save();
+        try {
+            wp_set_current_user(0);
+            $day = current_datetime()->modify('+90 days')->setTime(16, 0);
+            $start = $day->getTimestamp();
+            $end = $start + 2 * HOUR_IN_SECONDS;
+            $settings = ['product_id' => $product->get_id(), 'buffer_hours' => 0, 'rates' => [
+                ['name' => 'Hourly fixture', 'mode' => 'hourly', 'hours' => 1, 'price_ore' => 30000, 'first_hour' => 16, 'last_hour' => 16],
+            ]];
+            update_option('bil_rental_settings', $settings);
+            delete_option('bil_rental_holds');
+            unset($_COOKIE['bil_rental_hold']);
+            $_GET = ['bil_day' => $day->format('Y-m-d'), 'bil_rate' => '0', 'bil_start' => (string) $start, 'bil_end' => (string) $end];
+            $html = BIL_WP_Rental::form_shortcode();
+            self::assertStringContainsString('id="bil-rental-start"', $html);
+            self::assertStringContainsString('id="bil-rental-end"', $html);
+            self::assertSame(2, substr_count($html, "selected='selected'"));
+            self::assertStringContainsString('bil-rental-rate--selected', $html);
+            self::assertStringContainsString('bil-rental-summary__price">600 kr', $html);
+            self::assertStringContainsString('value="bil_hold_rental"', $html);
+            $token = str_repeat('d', 64);
+            $hold = ['start' => $start, 'end' => $end, 'rate' => 0,
+                'version' => hash('sha256', (string) wp_json_encode([$settings['product_id'], $settings['rates']])),
+                'expires' => time() + 1800, 'return' => home_url('/')];
+            update_option('bil_rental_holds', [hash('sha256', $token) => $hold], false);
+            $_COOKIE['bil_rental_hold'] = $token;
+            $html = BIL_WP_Rental::form_shortcode();
+            self::assertStringContainsString('bil-rental-countdown', $html);
+            self::assertStringNotContainsString('id="bil-rental-start"', $html);
+            self::assertStringNotContainsString('id="bil-rental-end"', $html);
+            self::assertStringNotContainsString('value="bil_hold_rental"', $html);
+            unset($_GET['bil_start'], $_GET['bil_end']);
+            self::assertStringContainsString('id="bil-rental-start"', BIL_WP_Rental::form_shortcode());
+            self::assertSame($hold, get_option('bil_rental_holds')[hash('sha256', $token)]);
+            $_COOKIE['bil_rental_hold'] = str_repeat('e', 64);
+            $_GET['bil_start'] = (string) $start;
+            $_GET['bil_end'] = (string) $end;
+            $html = BIL_WP_Rental::form_shortcode();
+            self::assertStringNotContainsString('bil-rental-countdown', $html);
+            self::assertStringNotContainsString('value="bil_hold_rental"', $html);
+        } finally {
+            $_GET = $query;
+            $_COOKIE = $cookies;
+            wp_set_current_user($user);
+            $product->delete(true);
+            foreach (['bil_rental_settings' => $previous, 'bil_rental_holds' => $holds] as $option => $value) {
+                if (false === $value) {
+                    delete_option($option);
+                } else {
+                    update_option($option, $value);
+                }
+            }
+        }
+    }
+
     public function test_overlap_boundaries_and_buffer(): void {
         self::assertTrue(BIL_WP_Rental::overlaps(100, 200, 150, 250, 0));
         self::assertFalse(BIL_WP_Rental::overlaps(100, 200, 200, 300, 0));
