@@ -205,6 +205,16 @@ final class RentalWooCommerceTest extends TestCase {
         require_once ABSPATH . 'wp-admin/includes/screen.php';
         require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
         $previous = get_current_user_id();
+        // Foundation tests restore pre-install roles while leaving the schema installed.
+        // Use a dedicated staff fixture with the actual domain capability.
+        $staff = wp_insert_user([
+            'user_login' => 'rental_staff_' . wp_generate_password(12, false),
+            'user_pass' => wp_generate_password(),
+            'role' => 'subscriber',
+        ]);
+        self::assertIsInt($staff);
+        self::assertGreaterThan(0, $staff);
+        get_user_by('id', $staff)->add_cap('bil_manage_settings');
         $query = $GLOBALS['wp_query'];
         $screen = get_current_screen();
         $previousGet = $_GET;
@@ -216,8 +226,10 @@ final class RentalWooCommerceTest extends TestCase {
             'role' => 'subscriber',
         ]);
         self::assertIsInt($customer);
+        self::assertGreaterThan(0, $customer);
         $id = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'post_author' => $customer, 'post_title' => 'Weekend review fixture'], true);
         self::assertIsInt($id);
+        self::assertGreaterThan(0, $id);
         $capture = static function (callable $render): string {
             ob_start();
             try {
@@ -237,8 +249,10 @@ final class RentalWooCommerceTest extends TestCase {
             update_post_meta($id, '_bil_rental_end', $start->modify('+48 hours')->getTimestamp());
             update_post_meta($id, '_bil_rental_customer_note', 'Review purpose');
             update_post_meta($id, '_bil_rental_price_ore', 700000);
-            wp_set_current_user((int) get_user_by('login', 'bil_test')->ID);
+            wp_set_current_user($staff);
             set_current_screen('edit-bil_rental');
+            self::assertTrue(BIL_WP_Installer::ready());
+            self::assertTrue(current_user_can('bil_manage_settings'));
             self::assertFalse(current_user_can('edit_post', $id));
             $columns = apply_filters('manage_bil_rental_posts_columns', ['title' => 'Title']);
             self::assertSame(['bil_rental_details'], array_keys($columns));
@@ -251,7 +265,8 @@ final class RentalWooCommerceTest extends TestCase {
             self::assertStringContainsString('value="approve"', $html);
             self::assertStringContainsString('value="reject"', $html);
             self::assertStringNotContainsString('<form', $html);
-            $GLOBALS['wp_query'] = new WP_Query(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'p' => $id]);
+            $GLOBALS['wp_query'] = new WP_Query(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'post__in' => [$id]]);
+            self::assertSame([$id], array_map(static fn (WP_Post $record): int => (int) $record->ID, $GLOBALS['wp_query']->posts));
             $forms = $capture(static fn () => do_action('admin_footer-edit.php'));
             self::assertStringContainsString('id="bil-rental-action-' . $id . '"', $forms);
             self::assertStringContainsString('value="bil_decide_rental"', $forms);
@@ -262,9 +277,10 @@ final class RentalWooCommerceTest extends TestCase {
             self::assertStringNotContainsString('bil_decide_rental', $calendar);
             self::assertStringNotContainsString('12345678', $calendar);
             wp_set_current_user($customer);
+            self::assertFalse(current_user_can('bil_manage_settings'));
             self::assertSame('', $capture(static fn () => BIL_WP_Rental::admin_column('bil_rental_details', $id)));
             self::assertSame('', $capture(static fn () => BIL_WP_Rental::admin_decision_forms()));
-            wp_set_current_user((int) get_user_by('login', 'bil_test')->ID);
+            wp_set_current_user($staff);
             wp_update_post(['ID' => $id, 'post_status' => 'bil_r_unpaid']);
             $html = $capture(static fn () => BIL_WP_Rental::admin_column('bil_rental_details', $id));
             self::assertStringNotContainsString('value="approve"', $html);
@@ -277,6 +293,7 @@ final class RentalWooCommerceTest extends TestCase {
             wp_delete_post($id, true);
             require_once ABSPATH . 'wp-admin/includes/user.php';
             wp_delete_user($customer);
+            wp_delete_user($staff);
         }
     }
 
