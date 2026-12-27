@@ -19,6 +19,18 @@
         tick();
     }
     countdown();
+    function focusBooking(form) {
+        const target = form.querySelector('.bil-rental-summary') || form.querySelector('#bil-rental-end') || form.querySelector('#bil-rental-start') || form;
+        if (!target.matches('select')) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start' });
+    }
+    window.addEventListener('load', () => {
+        const form = document.querySelector('.bil-rental-form-wrap');
+        if (form && location.hash === '#bil-booking') {
+            focusBooking(form);
+        }
+    });
     document.addEventListener('click', async (event) => {
         const link = event.target.closest('a[href]');
         if (!link || !link.closest('.bil-rental-calendar-wrap, .bil-rental-form-wrap') ||
@@ -26,10 +38,20 @@
         const url = new URL(link.href);
         if (url.origin !== location.origin || url.pathname !== location.pathname ||
             !url.searchParams.has('bil_month')) return;
+        event.preventDefault();
+        await navigate(url);
+    });
+    document.addEventListener('change', (event) => {
+        const select = event.target.closest('.bil-rental-time-select');
+        if (select && select.value) navigate(new URL(select.value, location.href));
+    });
+    async function navigate(url) {
         const calendar = document.querySelector('.bil-rental-calendar-wrap');
         const form = document.querySelector('.bil-rental-form-wrap');
-        if (!calendar || !form) return;
-        event.preventDefault();
+        if (!calendar || !form) {
+            location.assign(url.href);
+            return;
+        }
         if (pending) pending.abort();
         const controller = new AbortController();
         pending = controller;
@@ -47,10 +69,12 @@
             form.replaceWith(nextForm);
             countdown();
             history.pushState(null, '', url.href);
-            const target = url.hash === '#bil-booking' ? nextForm : nextCalendar;
-            target.tabIndex = -1;
-            target.focus({ preventScroll: true });
-            if (url.hash === '#bil-booking') target.scrollIntoView({ block: 'nearest' });
+            if (url.hash === '#bil-booking') {
+                focusBooking(nextForm);
+            } else {
+                nextCalendar.tabIndex = -1;
+                nextCalendar.focus({ preventScroll: true });
+            }
         } catch (error) {
             if (!controller.signal.aborted) location.assign(url.href);
         } finally {
@@ -60,6 +84,6 @@
                 form.removeAttribute('aria-busy');
             }
         }
-    });
+    }
     window.addEventListener('popstate', () => location.reload());
 })();

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 — 2026-12-27
+
+- Simplify rental booking with selected rate cards, native time dropdowns and a server-calculated period summary.
+- Hide selection controls during an active reservation, retain the existing hold when editing and focus the next booking step.
+- Replace the wide rental settings table with responsive labelled fieldsets.
+
 ## 0.7.1 — 2026-12-24
 
 - Configure allowed start weekdays and hours per rate; resume or change an active hold without extending its expiry.
