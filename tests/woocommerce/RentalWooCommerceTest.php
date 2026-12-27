@@ -35,6 +35,7 @@ final class RentalWooCommerceTest extends TestCase {
         $cookies = $_COOKIE;
         $user = get_current_user_id();
         $previousPost = $GLOBALS['post'] ?? null;
+        $customer = null;
         $page = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Rental booking test page'], true);
         self::assertIsInt($page);
         $GLOBALS['post'] = get_post($page);
@@ -86,6 +87,21 @@ final class RentalWooCommerceTest extends TestCase {
             self::assertStringNotContainsString('id="bil-rental-start"', $html);
             self::assertStringNotContainsString('id="bil-rental-end"', $html);
             self::assertStringNotContainsString('value="bil_hold_rental"', $html);
+            self::assertStringContainsString('value="bil_cancel_hold"', $html);
+            self::assertStringNotContainsString('form="bil-rental-request"', $html);
+            self::assertStringContainsString('redirect_to=', $html);
+            self::assertGreaterThan(strpos($html, 'redirect_to='), strpos($html, 'value="bil_cancel_hold"'));
+            $customer = wp_insert_user(['user_login' => 'rental_ui_' . wp_generate_password(12, false), 'user_pass' => wp_generate_password(), 'role' => 'subscriber']);
+            self::assertIsInt($customer);
+            wp_set_current_user($customer);
+            $html = BIL_WP_Rental::form_shortcode();
+            self::assertStringContainsString('id="bil-rental-request"', $html);
+            self::assertStringContainsString('value="bil_request_rental"', $html);
+            self::assertStringContainsString('value="bil_cancel_hold"', $html);
+            self::assertStringContainsString('</form><div class="bil-rental-actions"><button', $html);
+            self::assertStringContainsString('type="submit" form="bil-rental-request"', $html);
+            self::assertGreaterThan(strpos($html, 'form="bil-rental-request"'), strpos($html, 'value="bil_cancel_hold"'));
+            wp_set_current_user(0);
             $_GET['bil_day'] = $day->modify('+1 day')->format('Y-m-d');
             $html = BIL_WP_Rental::form_shortcode();
             self::assertStringContainsString('id="bil-rental-start"', $html);
@@ -104,6 +120,10 @@ final class RentalWooCommerceTest extends TestCase {
             $_GET = $query;
             $_COOKIE = $cookies;
             wp_set_current_user($user);
+            if (is_int($customer)) {
+                require_once ABSPATH . 'wp-admin/includes/user.php';
+                wp_delete_user($customer);
+            }
             $product->delete(true);
             $GLOBALS['post'] = $previousPost;
             wp_delete_post($page, true);

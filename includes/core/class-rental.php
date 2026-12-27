@@ -515,9 +515,6 @@ final class BIL_WP_Rental {
 					if ( $locked ) {
 						echo '<p><a href="' . esc_url( $rate_url . '#bil-booking' ) . '">' . esc_html__( 'Endre leieperiode', 'bjornevatn-il' ) . '</a></p>';
 						echo '<p class="bil-rental-countdown" data-remaining="' . esc_attr( (string) max( 0, $hold['expires'] - time() ) ) . '">' . esc_html__( 'Tid igjen til å fullføre', 'bjornevatn-il' ) . ' <time>' . esc_html( wp_date( 'H:i', $hold['expires'] ) ) . '</time></p>';
-						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_hold"><input type="hidden" name="return" value="' . esc_attr( $base . '#bil-booking' ) . '">';
-						wp_nonce_field( 'bil_cancel_hold' );
-						echo '<button type="submit">' . esc_html__( 'Avbryt reservasjon', 'bjornevatn-il' ) . '</button></form>';
 					}
 					if ( ! $locked ) {
 						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_hold_rental">';
@@ -535,7 +532,7 @@ final class BIL_WP_Rental {
 					} elseif ( ! is_user_logged_in() ) {
 						echo '<p><a href="' . esc_url( add_query_arg( 'redirect_to', $return, wc_get_page_permalink( 'myaccount' ) ) ) . '">' . esc_html__( 'Logg inn eller opprett konto', 'bjornevatn-il' ) . '</a></p>';
 					} else {
-						echo '<form class="bil-rental-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_request_rental">';
+						echo '<form id="bil-rental-request" class="bil-rental-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_request_rental">';
 						wp_nonce_field( 'bil_request_rental' );
 						foreach ( array(
 							'rate_version' => self::rate_version( $settings ),
@@ -545,7 +542,17 @@ final class BIL_WP_Rental {
 						) as $key => $value ) {
 							echo '<input type="hidden" name="' . esc_attr( $key ) . '" value="' . esc_attr( (string) $value ) . '">';
 						}
-						echo '<p class="bil-rental-form__field"><label>' . esc_html__( 'Formål og merknader', 'bjornevatn-il' ) . '<textarea name="note" required maxlength="2000"></textarea></label></p><p>' . esc_html__( 'Dette er en forespørsel, ikke en bekreftet reservasjon.', 'bjornevatn-il' ) . '</p><button class="bil-rental-form__submit" type="submit">' . esc_html__( 'Send leieforespørsel', 'bjornevatn-il' ) . '</button></form>';
+						echo '<p class="bil-rental-form__field"><label>' . esc_html__( 'Formål og merknader', 'bjornevatn-il' ) . '<textarea name="note" required maxlength="2000"></textarea></label></p><p>' . esc_html__( 'Dette er en forespørsel, ikke en bekreftet reservasjon.', 'bjornevatn-il' ) . '</p></form>';
+					}
+					if ( $locked ) {
+						echo '<div class="bil-rental-actions">';
+						if ( is_user_logged_in() ) {
+							echo '<button class="bil-rental-form__submit" type="submit" form="bil-rental-request">' . esc_html__( 'Send leieforespørsel', 'bjornevatn-il' ) . '</button>';
+						}
+						echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_cancel_hold"><input type="hidden" name="return" value="' . esc_attr( $base . '#bil-booking' ) . '">';
+						wp_nonce_field( 'bil_cancel_hold' );
+						echo '<button type="submit" aria-label="' . esc_attr__( 'Avbryt reservasjon', 'bjornevatn-il' ) . '">' . esc_html__( 'Avbryt', 'bjornevatn-il' ) . '</button></form>';
+						echo '</div>';
 					}
 				}
 			}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3 — 2026-12-27
+
+- Group rental request and cancellation actions after the request fields with native form association and logical keyboard order.
+
 ## 0.7.2 — 2026-12-27
 
 - Simplify rental booking with selected rate cards, native time dropdowns and a server-calculated period summary.
