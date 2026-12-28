@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3 — 2026-12-28
+
+- Require a mobile number in native account registration and profile forms, using WooCommerce billing phone storage.
+- Clarify rental approval emails with a prominent payment button and populate missing billing names.
+- Notify customers of received, rejected and paid rental requests; return administrators to the rental list after decisions.
+
 ## 0.7.2 — 2026-12-27
 
 - Simplify rental booking with selected rate cards, native time dropdowns and a server-calculated period summary.
