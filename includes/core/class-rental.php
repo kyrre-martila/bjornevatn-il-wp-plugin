@@ -1166,7 +1166,7 @@ final class BIL_WP_Rental {
 		if ( ! isset( $messages[ $status ] ) ) {
 			return;
 		}
-		$message = $messages[ $status ] . "\n\n" . wp_date( 'd.m.Y H:i', (int) get_post_meta( $id, '_bil_rental_start', true ) ) . ' – ' . wp_date( 'd.m.Y H:i', (int) get_post_meta( $id, '_bil_rental_end', true ) );
+		$message  = $messages[ $status ] . "\n\n" . wp_date( 'd.m.Y H:i', (int) get_post_meta( $id, '_bil_rental_start', true ) ) . ' – ' . wp_date( 'd.m.Y H:i', (int) get_post_meta( $id, '_bil_rental_end', true ) );
 		$message .= "\n\n" . wc_get_account_endpoint_url( 'bil-rentals' );
 		if ( ! wp_mail( $customer->user_email, __( 'Utleie av BIL-huset', 'bjornevatn-il' ), $message ) ) {
 			wc_get_logger()->warning( 'Rental notification failed for rental ' . $id, array( 'source' => 'bil-rental' ) );
