@@ -819,6 +819,7 @@ final class BIL_WP_Rental {
 		if ( is_wp_error( $result ) ) {
 			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 409 ) );
 		}
+		self::notify_customer( (int) $result, 'requested' );
 		$referer = wp_get_referer();
 		wp_safe_redirect( add_query_arg( 'bil_rental_sent', '1', $referer ? $referer : home_url( '/' ) ) );
 		exit;
@@ -1140,11 +1141,35 @@ final class BIL_WP_Rental {
 				if ( is_wp_error( $saved ) || ! $saved || 'bil_r_confirmed' !== get_post_status( $id ) ) {
 					return new WP_Error( 'bil_rental_payment_write' );
 				}
-				return true;
+				return $id;
 			}
 		);
+		if ( is_int( $result ) ) {
+			self::notify_customer( $result, 'confirmed' );
+		}
 		if ( is_wp_error( $result ) ) {
 			wc_get_logger()->error( 'Rental payment reconciliation required for order ' . $order_id . ': ' . $result->get_error_code(), array( 'source' => 'bil-rental' ) );
+		}
+	}
+
+	/** Send only after a successful persisted transition, outside the calendar lock. */
+	private static function notify_customer( int $id, string $status ): void {
+		$customer = get_userdata( (int) get_post_meta( $id, '_bil_rental_customer_id', true ) );
+		if ( ! $customer || ! is_email( $customer->user_email ) ) {
+			return;
+		}
+		$messages = array(
+			'requested' => __( 'Vi har mottatt leieforespørselen din. Du får beskjed når klubben har behandlet den.', 'bjornevatn-il' ),
+			'rejected'  => __( 'Leieforespørselen din er dessverre ikke godkjent.', 'bjornevatn-il' ),
+			'confirmed' => __( 'Betalingen er registrert og leien er bekreftet.', 'bjornevatn-il' ),
+		);
+		if ( ! isset( $messages[ $status ] ) ) {
+			return;
+		}
+		$message = $messages[ $status ] . "\n\n" . wp_date( 'd.m.Y H:i', (int) get_post_meta( $id, '_bil_rental_start', true ) ) . ' – ' . wp_date( 'd.m.Y H:i', (int) get_post_meta( $id, '_bil_rental_end', true ) );
+		$message .= "\n\n" . wc_get_account_endpoint_url( 'bil-rentals' );
+		if ( ! wp_mail( $customer->user_email, __( 'Utleie av BIL-huset', 'bjornevatn-il' ), $message ) ) {
+			wc_get_logger()->warning( 'Rental notification failed for rental ' . $id, array( 'source' => 'bil-rental' ) );
 		}
 	}
 
@@ -1165,8 +1190,10 @@ final class BIL_WP_Rental {
 			if ( isset( $emails['WC_Email_Customer_Invoice'] ) ) {
 				$emails['WC_Email_Customer_Invoice']->trigger( $result->get_id(), $result );
 			}
+		} elseif ( 'reject' === $decision ) {
+			self::notify_customer( (int) $id, 'rejected' );
 		}
-		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-calendar' ) );
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
 		exit;
 	}
 
