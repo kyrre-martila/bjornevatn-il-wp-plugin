@@ -2,6 +2,34 @@
 use PHPUnit\Framework\TestCase;
 
 final class RentalWooCommerceTest extends TestCase {
+    public function test_account_mobile_validation_and_storage(): void {
+        $previous = $_POST;
+        $id = wp_insert_user(['user_login' => 'bil-phone-' . wp_generate_uuid4(), 'user_pass' => wp_generate_password()]);
+        self::assertIsInt($id);
+        try {
+            $_POST = ['register' => '1'];
+            self::assertTrue(BIL_WP_Ticket_Account::validate_registration_phone(new WP_Error())->has_errors());
+            $_POST['bil_phone'] = 'invalid';
+            self::assertTrue(BIL_WP_Ticket_Account::validate_registration_phone(new WP_Error())->has_errors());
+            $_POST['bil_phone'] = '+47 900 00 000';
+            self::assertFalse(BIL_WP_Ticket_Account::validate_registration_phone(new WP_Error())->has_errors());
+            BIL_WP_Ticket_Account::save_phone($id);
+            self::assertSame('+47 900 00 000', get_user_meta($id, 'billing_phone', true));
+            $_POST = [];
+            self::assertFalse(BIL_WP_Ticket_Account::validate_registration_phone(new WP_Error())->has_errors());
+            self::assertTrue(BIL_WP_Ticket_Account::validate_profile_phone(new WP_Error())->has_errors());
+        } finally {
+            $_POST = $previous;
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($id);
+        }
+    }
+
+    public function test_ordinary_invoice_heading_is_unchanged(): void {
+        $order = new WC_Order();
+        self::assertSame('Original', BIL_WP_Rental::payment_email_heading('Original', $order));
+    }
+
     public function test_rate_start_restrictions_and_legacy_defaults(): void {
         $friday = new DateTimeImmutable('2027-01-15 16:00:00', wp_timezone());
         $rate = ['days' => [5], 'first_hour' => 15, 'last_hour' => 18];

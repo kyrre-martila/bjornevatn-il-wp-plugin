@@ -38,6 +38,9 @@ final class BIL_WP_Rental {
 			)
 		);
 		self::register_fields();
+		add_action( 'woocommerce_email_before_order_table', array( self::class, 'payment_email_button' ), 5, 4 );
+		add_filter( 'woocommerce_email_heading_customer_invoice', array( self::class, 'payment_email_heading' ), 10, 2 );
+		add_filter( 'woocommerce_email_subject_customer_invoice', array( self::class, 'payment_email_heading' ), 10, 2 );
 		// Cart and Store API must never sell a rental without an approved booking.
 		add_filter( 'woocommerce_is_purchasable', array( self::class, 'cart_purchasable' ), PHP_INT_MAX, 2 );
 		add_filter( 'woocommerce_add_to_cart_validation', array( self::class, 'validate_cart_add' ), PHP_INT_MAX, 2 );
@@ -816,6 +819,7 @@ final class BIL_WP_Rental {
 		if ( is_wp_error( $result ) ) {
 			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 409 ) );
 		}
+		self::notify_customer( (int) $result, 'requested' );
 		$referer = wp_get_referer();
 		wp_safe_redirect( add_query_arg( 'bil_rental_sent', '1', $referer ? $referer : home_url( '/' ) ) );
 		exit;
@@ -1014,6 +1018,12 @@ final class BIL_WP_Rental {
 			$order->set_currency( 'NOK' );
 			$order->set_status( 'checkout-draft' );
 			$order->set_address( $customer->get_billing(), 'billing' );
+			if ( ! $order->get_billing_first_name() ) {
+				$order->set_billing_first_name( $customer->get_first_name() );
+			}
+			if ( ! $order->get_billing_last_name() ) {
+				$order->set_billing_last_name( $customer->get_last_name() );
+			}
 			if ( ! $order->get_billing_email() ) {
 				$order->set_billing_email( $customer->get_email() );
 			}
@@ -1046,6 +1056,29 @@ final class BIL_WP_Rental {
 			wc_get_logger()->error( 'Rental order creation failed for rental ' . $id, array( 'source' => 'bil-rental' ) );
 			return $error;
 		}
+	}
+
+	/** Keep native invoice delivery and payment authorization. */
+	public static function payment_email_heading( string $heading, $order ): string {
+		if ( $order instanceof WC_Order && 'bil_rental' === $order->get_created_via() && $order->needs_payment() ) {
+			return __( 'Leieforespørselen er godkjent – betal og bekreft', 'bjornevatn-il' );
+		}
+		return $heading;
+	}
+
+	public static function payment_email_button( $order, bool $sent_to_admin, bool $plain_text, $email ): void {
+		if ( $sent_to_admin || ! $order instanceof WC_Order || 'bil_rental' !== $order->get_created_via() || ! $order->needs_payment() || ! $email instanceof WC_Email || 'customer_invoice' !== $email->id ) {
+			return;
+		}
+		$url   = $order->get_checkout_payment_url();
+		$label = __( 'Betal og bekreft leie nå', 'bjornevatn-il' );
+		$intro = __( 'Leieforespørselen er godkjent. Fullfør betalingen for å bekrefte leien.', 'bjornevatn-il' );
+		if ( $plain_text ) {
+			echo esc_html( $intro . "\n" . $label . ': ' . $url . "\n\n" );
+			return;
+		}
+		echo '<p>' . esc_html( $intro ) . '</p>';
+		echo '<p style="text-align:center;margin:24px 0"><a style="display:block;background:#ffec04;color:#17132d;padding:18px 20px;border-radius:6px;font-size:18px;font-weight:bold;text-decoration:none" href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a></p>';
 	}
 
 	/** An incomplete or cancelled reservation must never expose a payable order. */
@@ -1108,11 +1141,35 @@ final class BIL_WP_Rental {
 				if ( is_wp_error( $saved ) || ! $saved || 'bil_r_confirmed' !== get_post_status( $id ) ) {
 					return new WP_Error( 'bil_rental_payment_write' );
 				}
-				return true;
+				return $id;
 			}
 		);
+		if ( is_int( $result ) ) {
+			self::notify_customer( $result, 'confirmed' );
+		}
 		if ( is_wp_error( $result ) ) {
 			wc_get_logger()->error( 'Rental payment reconciliation required for order ' . $order_id . ': ' . $result->get_error_code(), array( 'source' => 'bil-rental' ) );
+		}
+	}
+
+	/** Send only after a successful persisted transition, outside the calendar lock. */
+	private static function notify_customer( int $id, string $status ): void {
+		$customer = get_userdata( (int) get_post_meta( $id, '_bil_rental_customer_id', true ) );
+		if ( ! $customer || ! is_email( $customer->user_email ) ) {
+			return;
+		}
+		$messages = array(
+			'requested' => __( 'Vi har mottatt leieforespørselen din. Du får beskjed når klubben har behandlet den.', 'bjornevatn-il' ),
+			'rejected'  => __( 'Leieforespørselen din er dessverre ikke godkjent.', 'bjornevatn-il' ),
+			'confirmed' => __( 'Betalingen er registrert og leien er bekreftet.', 'bjornevatn-il' ),
+		);
+		if ( ! isset( $messages[ $status ] ) ) {
+			return;
+		}
+		$message  = $messages[ $status ] . "\n\n" . wp_date( 'd.m.Y H:i', (int) get_post_meta( $id, '_bil_rental_start', true ) ) . ' – ' . wp_date( 'd.m.Y H:i', (int) get_post_meta( $id, '_bil_rental_end', true ) );
+		$message .= "\n\n" . wc_get_account_endpoint_url( 'bil-rentals' );
+		if ( ! wp_mail( $customer->user_email, __( 'Utleie av BIL-huset', 'bjornevatn-il' ), $message ) ) {
+			wc_get_logger()->warning( 'Rental notification failed for rental ' . $id, array( 'source' => 'bil-rental' ) );
 		}
 	}
 
@@ -1133,8 +1190,10 @@ final class BIL_WP_Rental {
 			if ( isset( $emails['WC_Email_Customer_Invoice'] ) ) {
 				$emails['WC_Email_Customer_Invoice']->trigger( $result->get_id(), $result );
 			}
+		} elseif ( 'reject' === $decision ) {
+			self::notify_customer( (int) $id, 'rejected' );
 		}
-		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE . '&page=bil-rental-calendar' ) );
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
 		exit;
 	}
 

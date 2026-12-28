@@ -11,6 +11,12 @@ final class BIL_WP_Ticket_Account {
 	private const REFUND_PENDING = '_bil_refund_pending_ticket';
 
 	public static function register(): void {
+		add_action( 'woocommerce_register_form', array( self::class, 'phone_field' ) );
+		add_filter( 'woocommerce_registration_errors', array( self::class, 'validate_registration_phone' ) );
+		add_action( 'woocommerce_created_customer', array( self::class, 'save_phone' ) );
+		add_action( 'woocommerce_edit_account_form_fields', array( self::class, 'phone_field' ) );
+		add_action( 'woocommerce_save_account_details_errors', array( self::class, 'validate_profile_phone' ) );
+		add_action( 'woocommerce_save_account_details', array( self::class, 'save_phone' ) );
 		add_filter( 'woocommerce_get_query_vars', array( self::class, 'query_vars' ) );
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'menu_items' ) );
 		add_filter( 'woocommerce_account_menu_item_classes', array( self::class, 'menu_classes' ), 10, 2 );
@@ -31,6 +37,50 @@ final class BIL_WP_Ticket_Account {
 		add_action( 'admin_post_nopriv_' . self::DOWNLOAD, array( self::class, 'deny_download' ) );
 		if ( self::refunds_enabled() ) {
 			add_action( 'admin_post_' . self::REFUND, array( self::class, 'refund' ) );
+		}
+	}
+
+	/** Native WooCommerce form handlers verify the nonce before invoking these hooks. */
+	private static function submitted_phone(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Called from native WooCommerce form handlers.
+		return isset( $_POST['bil_phone'] ) && is_string( $_POST['bil_phone'] ) ? sanitize_text_field( wp_unslash( $_POST['bil_phone'] ) ) : '';
+	}
+
+	public static function phone_field(): void {
+		$phone = is_user_logged_in() ? (string) get_user_meta( get_current_user_id(), 'billing_phone', true ) : self::submitted_phone();
+		woocommerce_form_field(
+			'bil_phone',
+			array(
+				'type'         => 'tel',
+				'label'        => __( 'Mobilnummer', 'bjornevatn-il' ),
+				'required'     => true,
+				'autocomplete' => 'tel',
+			),
+			$phone
+		);
+	}
+
+	public static function validate_registration_phone( WP_Error $errors ): WP_Error {
+		// Checkout has its own billing fields; this hook also runs outside account registration.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Native registration handler verifies the nonce.
+		if ( ! isset( $_POST['register'] ) ) {
+			return $errors;
+		}
+		return self::validate_profile_phone( $errors );
+	}
+
+	public static function validate_profile_phone( WP_Error $errors ): WP_Error {
+		$phone = self::submitted_phone();
+		if ( ! preg_match( '/^\\+?[0-9 ()-]+$/D', $phone ) || ! preg_match( '/^[0-9]{8,15}$/D', preg_replace( '/[^0-9]/', '', $phone ) ) ) {
+			$errors->add( 'bil_phone_invalid', __( 'Oppgi et gyldig mobilnummer.', 'bjornevatn-il' ) );
+		}
+		return $errors;
+	}
+
+	public static function save_phone( int $customer_id ): void {
+		$phone = self::submitted_phone();
+		if ( '' !== $phone && ! self::validate_profile_phone( new WP_Error() )->has_errors() ) {
+			update_user_meta( $customer_id, 'billing_phone', $phone );
 		}
 	}
 
