@@ -890,7 +890,7 @@ final class BIL_WP_Rental {
 			}
 		}
 		if ( self::can_delete_record( $record ) ) {
-			echo '<p><button type="submit" class="button-link-delete" form="bil-rental-delete-' . esc_attr( (string) $id ) . '">' . esc_html__( 'Slett', 'bjornevatn-il' ) . '</button></p>';
+			echo '<p><button type="submit" class="button-link-delete" form="bil-rental-delete-' . esc_attr( (string) $id ) . '">' . esc_html__( 'Legg i papirkurven', 'bjornevatn-il' ) . '</button></p>';
 		}
 		$form = 'bil-rental-action-' . $id;
 		if ( 'bil_r_requested' === $record->post_status ) {
@@ -938,7 +938,7 @@ final class BIL_WP_Rental {
 	/** Only unlinked, non-paid records may be removed. */
 	public static function can_delete_record( WP_Post $record ): bool {
 		return self::TYPE === $record->post_type
-			&& in_array( $record->post_status, array( 'bil_r_requested', 'bil_r_rejected', 'bil_r_cancelled', 'bil_r_expired' ), true )
+			&& in_array( $record->post_status, array( 'bil_r_rejected', 'bil_r_cancelled', 'bil_r_expired' ), true )
 			&& ! get_post_meta( $record->ID, '_bil_rental_order_id', true );
 	}
 
@@ -949,10 +949,10 @@ final class BIL_WP_Rental {
 		return self::with_calendar_lock(
 			static function () use ( $id ) {
 				$record = get_post( $id );
-				if ( ! $record instanceof WP_Post || ! self::can_delete_record( $record ) ) {
+				if ( ! $record instanceof WP_Post || ! self::can_delete_record( $record ) || ! EMPTY_TRASH_DAYS ) {
 					return new WP_Error( 'bil_rental_delete_denied', 'Rental cannot be deleted' );
 				}
-				return wp_delete_post( $id, true ) ? true : new WP_Error( 'bil_rental_delete_failed', 'Deletion failed' );
+				return wp_trash_post( $id ) ? true : new WP_Error( 'bil_rental_delete_failed', 'Deletion failed' );
 			}
 		);
 	}
