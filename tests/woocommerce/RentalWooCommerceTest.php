@@ -225,7 +225,7 @@ final class RentalWooCommerceTest extends TestCase {
         }
     }
 
-    public function test_admin_rental_review_is_in_list_and_not_calendar(): void {
+    public function test_admin_rental_list_links_to_protected_detail_page(): void {
         self::assertTrue(BIL_WP_Installer::install());
         if (!post_type_exists(BIL_WP_Rental::TYPE)) {
             BIL_WP_Rental::register();
@@ -243,7 +243,6 @@ final class RentalWooCommerceTest extends TestCase {
         self::assertIsInt($staff);
         self::assertGreaterThan(0, $staff);
         get_user_by('id', $staff)->add_cap('bil_manage_settings');
-        $query = $GLOBALS['wp_query'];
         $screen = get_current_screen();
         $previousGet = $_GET;
         $customer = wp_insert_user([
@@ -283,39 +282,64 @@ final class RentalWooCommerceTest extends TestCase {
             self::assertTrue(current_user_can('bil_manage_settings'));
             self::assertFalse(current_user_can('edit_post', $id));
             $columns = apply_filters('manage_bil_rental_posts_columns', ['title' => 'Title']);
-            self::assertSame(['bil_rental_details'], array_keys($columns));
-            $html = $capture(static fn () => do_action('manage_bil_rental_posts_custom_column', 'bil_rental_details', $id));
+            self::assertSame(['bil_rental_name', 'bil_rental_start', 'bil_rental_end', 'bil_rental_status'], array_keys($columns));
+            self::assertSame('bil_rental_name', apply_filters('list_table_primary_column', 'title', 'edit-bil_rental'));
+            $list = $capture(static function () use ($columns, $id): void {
+                foreach (array_keys($columns) as $column) {
+                    do_action('manage_bil_rental_posts_custom_column', $column, $id);
+                }
+            });
+            self::assertStringContainsString('Test Customer', $list);
+            self::assertStringContainsString('page=bil-rental-detail', $list);
+            self::assertStringContainsString('rental_id=' . $id, $list);
+            self::assertStringContainsString(wp_date('d.m.Y H:i', $start->getTimestamp()), $list);
+            self::assertStringContainsString(wp_date('d.m.Y H:i', $start->modify('+48 hours')->getTimestamp()), $list);
+            self::assertStringContainsString(BIL_WP_Rental::statuses()['bil_r_requested'], $list);
+            self::assertStringNotContainsString('12345678', $list);
+            self::assertStringNotContainsString('review@example.test', $list);
+            self::assertStringNotContainsString('Review purpose', $list);
+            self::assertStringNotContainsString('<form', $list);
+            $_GET = ['rental_id' => (string) $id];
+            $html = $capture(static fn () => BIL_WP_Rental::admin_detail_page());
             self::assertStringContainsString('Test Customer', $html);
             self::assertStringContainsString('12345678', $html);
             self::assertSame(1, substr_count($html, 'review@example.test'));
             self::assertStringContainsString('Review purpose', $html);
-            self::assertStringContainsString('form="bil-rental-action-' . $id . '"', $html);
+            self::assertStringContainsString('value="bil_update_rental_note"', $html);
+            self::assertStringContainsString('value="bil_decide_rental"', $html);
+            self::assertStringContainsString('value="' . wp_create_nonce('bil_decide_rental_' . $id) . '"', $html);
             self::assertStringContainsString('value="approve"', $html);
             self::assertStringContainsString('value="reject"', $html);
-            self::assertStringNotContainsString('<form', $html);
-            $GLOBALS['wp_query'] = new WP_Query(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_requested', 'post__in' => [$id]]);
-            self::assertSame([$id], array_map(static fn (WP_Post $record): int => (int) $record->ID, $GLOBALS['wp_query']->posts));
-            $forms = $capture(static fn () => do_action('admin_footer-edit.php'));
-            self::assertStringContainsString('id="bil-rental-action-' . $id . '"', $forms);
-            self::assertStringContainsString('value="bil_decide_rental"', $forms);
-            self::assertStringContainsString('value="' . wp_create_nonce('bil_decide_rental_' . $id) . '"', $forms);
+            self::assertStringNotContainsString('value="delete"', $html);
             $_GET = ['month' => $start->format('Y-m')];
             $calendar = $capture(static fn () => BIL_WP_Rental::calendar_page());
             self::assertStringContainsString('Weekend review fixture', $calendar);
+            self::assertStringContainsString('rental_id=' . $id, $calendar);
             self::assertStringNotContainsString('bil_decide_rental', $calendar);
             self::assertStringNotContainsString('12345678', $calendar);
             wp_set_current_user($customer);
             self::assertFalse(current_user_can('bil_manage_settings'));
-            self::assertSame('', $capture(static fn () => BIL_WP_Rental::admin_column('bil_rental_details', $id)));
-            self::assertSame('', $capture(static fn () => BIL_WP_Rental::admin_decision_forms()));
+            self::assertSame('', $capture(static fn () => BIL_WP_Rental::admin_column('bil_rental_name', $id)));
+            $_GET = ['rental_id' => (string) $id];
+            $die = static fn () => static function ($message, $title, $args): void {
+                throw new RuntimeException((string) $args['response']);
+            };
+            add_filter('wp_die_handler', $die);
+            try {
+                $capture(static fn () => BIL_WP_Rental::admin_detail_page());
+                self::fail('Customer could access rental administration');
+            } catch (RuntimeException $error) {
+                self::assertSame('403', $error->getMessage());
+            } finally {
+                remove_filter('wp_die_handler', $die);
+            }
             wp_set_current_user($staff);
             wp_update_post(['ID' => $id, 'post_status' => 'bil_r_unpaid']);
-            $html = $capture(static fn () => BIL_WP_Rental::admin_column('bil_rental_details', $id));
+            $html = $capture(static fn () => BIL_WP_Rental::admin_detail_page());
             self::assertStringNotContainsString('value="approve"', $html);
             self::assertStringContainsString('name="payment_checked" value="1" required', $html);
         } finally {
             wp_set_current_user($previous);
-            $GLOBALS['wp_query'] = $query;
             $GLOBALS['current_screen'] = $screen;
             $_GET = $previousGet;
             wp_delete_post($id, true);
