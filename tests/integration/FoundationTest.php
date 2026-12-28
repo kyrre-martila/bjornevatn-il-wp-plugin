@@ -236,6 +236,68 @@ final class FoundationTest extends TestCase {
         self::assertStringContainsString('Ikke installert; ikke påkrevd', $html);
     }
 
+    public function test_settings_tabs_render_separate_forms_and_preserve_rental_settings(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        $query = $_GET;
+        $previous = get_option('bil_rental_settings', false);
+        $general = get_option('bil_settings');
+        $redirect = static function ($location) { throw new RuntimeException($location, 302); };
+        try {
+            $_GET = [];
+            ob_start();
+            BIL_WP_Admin::settings();
+            $html = ob_get_clean();
+            self::assertStringContainsString('tab=general" aria-current="page"', $html);
+            self::assertStringContainsString('tab=rental', $html);
+            self::assertStringContainsString('value="bil_save_settings"', $html);
+            self::assertStringNotContainsString('value="bil_save_rental_settings"', $html);
+            $_GET = ['tab' => 'rental'];
+            update_option('bil_rental_settings', ['buffer_hours' => 3, 'product_id' => 0, 'rates' => []], false);
+            ob_start();
+            BIL_WP_Admin::settings();
+            $html = ob_get_clean();
+            self::assertStringContainsString('tab=rental" aria-current="page"', $html);
+            self::assertStringContainsString('value="bil_save_rental_settings"', $html);
+            self::assertStringNotContainsString('value="bil_save_settings"', $html);
+            self::assertStringContainsString('name="buffer_hours" min="0" max="168" step="1" required value="3"', $html);
+
+            $_POST = ['product_id' => '0', 'buffer_hours' => '2', 'rates' => [
+                ['name' => 'Daily fixture', 'mode' => 'fixed', 'hours' => '12', 'price' => '3000', 'days' => ['1'], 'first_hour' => '8', 'last_hour' => '12'],
+            ]];
+            $_REQUEST['_wpnonce'] = wp_create_nonce('bil_save_rental_settings');
+            add_filter('wp_redirect', $redirect);
+            try {
+                BIL_WP_Rental::save_settings();
+                self::fail('Expected redirect');
+            } catch (RuntimeException $error) {
+                self::assertSame(302, $error->getCode());
+                self::assertSame(admin_url('admin.php?page=bil&tab=rental'), $error->getMessage());
+            }
+            self::assertSame($general, get_option('bil_settings'));
+            self::assertSame(2, BIL_WP_Rental::settings()['buffer_hours']);
+            self::assertSame(12, BIL_WP_Rental::settings()['rates'][0]['hours']);
+            wp_set_current_user(0);
+            foreach ([[BIL_WP_Admin::class, 'settings'], [BIL_WP_Rental::class, 'render_settings']] as $method) {
+                try {
+                    $method();
+                    self::fail('Unauthorized rental settings access');
+                } catch (RuntimeException $error) {
+                    self::assertSame(403, $error->getCode());
+                }
+            }
+        } finally {
+            remove_filter('wp_redirect', $redirect);
+            $_GET = $query;
+            if (false === $previous) {
+                delete_option('bil_rental_settings');
+            } else {
+                update_option('bil_rental_settings', $previous);
+            }
+        }
+    }
+
     public function test_legacy_entry_points_are_unreachable_even_when_included(): void {
         global $wpdb;
         $before = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts}");
