@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.5 — 2026-12-28
+
+- Add authenticated WordPress Abilities for BIL editorial, ticket-match and rental administration.
+- Share rental creation, decisions, cancellation, internal notes and protected trash lifecycle between wp-admin and MCP.
+- Keep linked rental orders and ticket history protected; package the Abilities module in release ZIPs.
+
 ## 0.7.4 — 2026-12-28
 
 - Restore rental administration, settings tabs and booking action layout from PR #49 alongside customer communication from PR #50.

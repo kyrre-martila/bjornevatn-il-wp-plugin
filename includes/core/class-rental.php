@@ -69,6 +69,8 @@ final class BIL_WP_Rental {
 		add_shortcode( 'bil_rental_calendar', array( self::class, 'calendar_shortcode' ) );
 		add_shortcode( 'bil_rental_form', array( self::class, 'form_shortcode' ) );
 		add_action( 'admin_post_bil_decide_rental', array( self::class, 'decision_handler' ) );
+		add_action( 'admin_post_bil_update_rental_note', array( self::class, 'update_note_handler' ) );
+		add_action( 'admin_post_bil_delete_rental', array( self::class, 'delete_handler' ) );
 		add_action( 'admin_post_bil_cancel_manual_rental', array( self::class, 'cancel_manual_handler' ) );
 		foreach ( self::statuses() as $status => $label ) {
 			register_post_status(
@@ -881,12 +883,22 @@ final class BIL_WP_Rental {
 		if ( '' !== $note ) {
 			echo '<p><strong>' . esc_html__( 'Intern merknad:', 'bjornevatn-il' ) . '</strong> ' . esc_html( $note ) . '</p>';
 		}
+		if ( 'trash' !== $record->post_status ) {
+			$form_id = 'bil-rental-note-' . $id;
+			echo '<details><summary>' . esc_html__( 'Rediger intern merknad', 'bjornevatn-il' ) . '</summary><p><label for="' . esc_attr( $form_id ) . '-field">' . esc_html__( 'Intern merknad', 'bjornevatn-il' ) . '</label><br><textarea id="' . esc_attr( $form_id ) . '-field" form="' . esc_attr( $form_id ) . '" name="note" maxlength="2000" rows="3">' . esc_textarea( $note ) . '</textarea></p><p><button class="button" type="submit" form="' . esc_attr( $form_id ) . '">' . esc_html__( 'Lagre', 'bjornevatn-il' ) . '</button></p></details>';
+		}
 		$order_id = (int) get_post_meta( $id, '_bil_rental_order_id', true );
 		if ( $order_id && function_exists( 'wc_get_order' ) ) {
 			$order = wc_get_order( $order_id );
 			if ( $order && (int) $order->get_meta( '_bil_rental_id' ) === $id ) {
 				echo '<p><a href="' . esc_url( $order->get_edit_order_url() ) . '">' . esc_html__( 'Vis betalingsordre', 'bjornevatn-il' ) . '</a></p>';
 			}
+		}
+		if ( self::can_record_action( $record, 'trash' ) ) {
+			echo '<p><button type="submit" class="button-link-delete" form="bil-rental-delete-' . esc_attr( (string) $id ) . '">' . esc_html__( 'Legg i papirkurven', 'bjornevatn-il' ) . '</button></p>';
+		} elseif ( self::can_record_action( $record, 'restore' ) ) {
+			echo '<p><button type="submit" name="record_action" value="restore" class="button" form="bil-rental-delete-' . esc_attr( (string) $id ) . '">' . esc_html__( 'Gjenopprett', 'bjornevatn-il' ) . '</button> ';
+			echo '<button type="submit" name="record_action" value="delete" class="button-link-delete" form="bil-rental-delete-' . esc_attr( (string) $id ) . '">' . esc_html__( 'Slett permanent', 'bjornevatn-il' ) . '</button></p>';
 		}
 		$form = 'bil-rental-action-' . $id;
 		if ( 'bil_r_requested' === $record->post_status ) {
@@ -912,6 +924,17 @@ final class BIL_WP_Rental {
 			if ( ! $record instanceof WP_Post || self::TYPE !== $record->post_type ) {
 				continue;
 			}
+			if ( 'trash' !== $record->post_status ) {
+				echo '<form id="bil-rental-note-' . esc_attr( (string) $record->ID ) . '" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="bil_update_rental_note"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
+				wp_nonce_field( 'bil_update_rental_note_' . $record->ID );
+				echo '</form>';
+			}
+			if ( self::can_record_action( $record, 'trash' ) || self::can_record_action( $record, 'restore' ) ) {
+				echo '<form id="bil-rental-delete-' . esc_attr( (string) $record->ID ) . '" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+				echo '<input type="hidden" name="action" value="bil_delete_rental"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
+				wp_nonce_field( 'bil_delete_rental_' . $record->ID );
+				echo '</form>';
+			}
 			if ( 'bil_r_requested' === $record->post_status ) {
 				$action = 'bil_decide_rental';
 			} elseif ( self::is_manual( $record ) || 'bil_r_unpaid' === $record->post_status ) {
@@ -923,6 +946,105 @@ final class BIL_WP_Rental {
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( $action . '_' . $record->ID ) ) . '">';
 			echo '</form>';
 		}
+	}
+
+	public static function update_note( int $id, string $note ) {
+		if ( $id <= 0 || ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			return new WP_Error( 'bil_forbidden', 'Forbidden' );
+		}
+		$note = sanitize_textarea_field( $note );
+		if ( strlen( $note ) > 2000 ) {
+			return new WP_Error( 'bil_invalid_note', 'Invalid note' );
+		}
+		return self::with_calendar_lock(
+			static function () use ( $id, $note ) {
+				clean_post_cache( $id );
+				$record = get_post( $id );
+				if ( ! $record instanceof WP_Post || self::TYPE !== $record->post_type || 'trash' === $record->post_status ) {
+					return new WP_Error( 'bil_invalid_rental', 'Invalid rental' );
+				}
+				update_post_meta( $id, '_bil_rental_internal_note', wp_slash( $note ) );
+				return $note === get_post_meta( $id, '_bil_rental_internal_note', true );
+			}
+		);
+	}
+
+	public static function update_note_handler(): void {
+		if ( ! current_user_can( 'bil_manage_settings' ) || 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- ID validated before record-specific nonce.
+		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
+		check_admin_referer( 'bil_update_rental_note_' . $id );
+		$note = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['note'] ) ) : null;
+		if ( null === $note || true !== self::update_note( $id ?? 0, $note ) ) {
+			wp_die( esc_html__( 'Kunne ikke lagre merknaden.', 'bjornevatn-il' ), '', array( 'response' => 409 ) );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
+		exit;
+	}
+
+	/** Only unlinked, non-paid records may be removed. */
+	public static function can_delete_record( WP_Post $record ): bool {
+		return self::TYPE === $record->post_type
+			&& in_array( $record->post_status, array( 'bil_r_rejected', 'bil_r_cancelled', 'bil_r_expired' ), true )
+			&& ! get_post_meta( $record->ID, '_bil_rental_order_id', true );
+	}
+
+	public static function can_record_action( WP_Post $record, string $action ): bool {
+		if ( 'trash' === $action ) {
+			return EMPTY_TRASH_DAYS && self::can_delete_record( $record );
+		}
+		return in_array( $action, array( 'restore', 'delete' ), true )
+			&& self::TYPE === $record->post_type && 'trash' === $record->post_status
+			&& ! get_post_meta( $record->ID, '_bil_rental_order_id', true )
+			&& in_array( get_post_meta( $record->ID, '_wp_trash_meta_status', true ), array( 'bil_r_rejected', 'bil_r_cancelled', 'bil_r_expired' ), true );
+	}
+
+	public static function delete_record( int $id, string $action = 'trash' ) {
+		if ( $id <= 0 || ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			return new WP_Error( 'bil_forbidden', 'Forbidden' );
+		}
+		return self::with_calendar_lock(
+			static function () use ( $id, $action ) {
+				clean_post_cache( $id );
+				$record = get_post( $id );
+				if ( ! $record instanceof WP_Post || ! self::can_record_action( $record, $action ) ) {
+					return new WP_Error( 'bil_rental_delete_denied', 'Rental cannot be deleted or restored' );
+				}
+				if ( 'trash' === $action ) {
+					$result = wp_trash_post( $id );
+				} elseif ( 'delete' === $action ) {
+					$result = wp_delete_post( $id, true );
+				} else {
+					// Restore only a previously terminal status, never an active reservation.
+					$restore = static fn( $status, $post_id, $previous ) => $id === $post_id ? $previous : $status;
+					add_filter( 'wp_untrash_post_status', $restore, 10, 3 );
+					try {
+						$result = wp_untrash_post( $id );
+					} finally {
+						remove_filter( 'wp_untrash_post_status', $restore, 10 );
+					}
+				}
+				return $result ? true : new WP_Error( 'bil_rental_delete_failed', 'Post action failed' );
+			}
+		);
+	}
+
+	public static function delete_handler(): void {
+		if ( ! current_user_can( 'bil_manage_settings' ) || 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+			wp_die( esc_html__( 'Du har ikke tilgang.', 'bjornevatn-il' ), '', array( 'response' => 403 ) );
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- ID validated before record-specific nonce.
+		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
+		check_admin_referer( 'bil_delete_rental_' . $id );
+		$action = isset( $_POST['record_action'] ) && is_string( $_POST['record_action'] ) ? sanitize_key( wp_unslash( $_POST['record_action'] ) ) : 'trash';
+		$result = self::delete_record( $id ?? 0, $action );
+		if ( true !== $result ) {
+			wp_die( esc_html__( 'Leieforholdet kan ikke slettes.', 'bjornevatn-il' ) );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
+		exit;
 	}
 
 	/** Admin-only monthly calendar. Dates are displayed in the site timezone. */
@@ -1244,9 +1366,18 @@ final class BIL_WP_Rental {
 		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
 		check_admin_referer( 'bil_decide_rental_' . $id );
 		$decision = isset( $_POST['decision'] ) && is_string( $_POST['decision'] ) ? sanitize_key( wp_unslash( $_POST['decision'] ) ) : '';
-		$result   = self::decide_request( $id ?? 0, $decision );
+		$result   = self::decide_and_notify( $id ?? 0, $decision );
 		if ( is_wp_error( $result ) || ! $result ) {
 			wp_die( esc_html( is_wp_error( $result ) ? $result->get_error_message() : __( 'Kunne ikke behandle forespørselen.', 'bjornevatn-il' ) ), '', array( 'response' => 409 ) );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
+		exit;
+	}
+
+	public static function decide_and_notify( int $id, string $decision ) {
+		$result = self::decide_request( $id, $decision );
+		if ( is_wp_error( $result ) || ! $result ) {
+			return $result;
 		}
 		if ( $result instanceof WC_Order ) {
 			$emails = WC()->mailer()->get_emails();
@@ -1256,8 +1387,7 @@ final class BIL_WP_Rental {
 		} elseif ( 'reject' === $decision ) {
 			self::notify_customer( (int) $id, 'rejected' );
 		}
-		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
-		exit;
+		return $result;
 	}
 
 	private static function is_manual( WP_Post $record ): bool {
@@ -1278,7 +1408,19 @@ final class BIL_WP_Rental {
 		$id = self::integer( wp_unslash( $_POST['rental_id'] ?? '' ), PHP_INT_MAX );
 		check_admin_referer( 'bil_cancel_manual_rental_' . $id );
 		$payment_checked = isset( $_POST['payment_checked'] ) && is_string( $_POST['payment_checked'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['payment_checked'] ) );
-		$result          = self::with_calendar_lock(
+		$result          = self::cancel_manual( $id ?? 0, $payment_checked );
+		if ( is_wp_error( $result ) || ! $result ) {
+			wp_die( esc_html( is_wp_error( $result ) ? $result->get_error_message() : __( 'Kunne ikke frigjøre perioden.', 'bjornevatn-il' ) ), '', array( 'response' => 409 ) );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
+		exit;
+	}
+
+	public static function cancel_manual( int $id, bool $payment_checked = false ) {
+		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			return new WP_Error( 'bil_forbidden', 'Forbidden' );
+		}
+		return self::with_calendar_lock(
 			static function () use ( $id, $payment_checked ) {
 				if ( ! $id ) {
 					return new WP_Error( 'bil_rental_invalid', __( 'Ugyldig utleie.', 'bjornevatn-il' ) );
@@ -1306,11 +1448,6 @@ final class BIL_WP_Rental {
 				);
 			}
 		);
-		if ( is_wp_error( $result ) || ! $result ) {
-			wp_die( esc_html( is_wp_error( $result ) ? $result->get_error_message() : __( 'Kunne ikke frigjøre perioden.', 'bjornevatn-il' ) ), '', array( 'response' => 409 ) );
-		}
-		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
-		exit;
 	}
 
 	/** Parse a local wall-clock time without silently normalizing invalid dates. */
@@ -1350,15 +1487,29 @@ final class BIL_WP_Rental {
 			wp_die( esc_html__( 'Bruk skjemaet.', 'bjornevatn-il' ), '', array( 'response' => 405 ) );
 		}
 		check_admin_referer( 'bil_create_rental' );
-		$kind  = isset( $_POST['kind'] ) && is_string( $_POST['kind'] ) ? sanitize_key( wp_unslash( $_POST['kind'] ) ) : '';
-		$title = isset( $_POST['title'] ) && is_string( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
-		$note  = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['note'] ) ) : '';
-		$start = isset( $_POST['start'] ) && is_string( $_POST['start'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : null;
-		$end   = isset( $_POST['end'] ) && is_string( $_POST['end'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['end'] ) ) ) : null;
-		if ( ! in_array( $kind, array( 'bil_r_blocked', 'bil_r_confirmed' ), true ) || null === $start || null === $end || $start <= 0 || $end <= $start || '' === $title || strlen( $title ) > 120 || strlen( $note ) > 2000 ) {
-			wp_die( esc_html__( 'Kontroller leieperioden og feltene.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+		$kind   = isset( $_POST['kind'] ) && is_string( $_POST['kind'] ) ? sanitize_key( wp_unslash( $_POST['kind'] ) ) : '';
+		$title  = isset( $_POST['title'] ) && is_string( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
+		$note   = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['note'] ) ) : '';
+		$start  = isset( $_POST['start'] ) && is_string( $_POST['start'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : null;
+		$end    = isset( $_POST['end'] ) && is_string( $_POST['end'] ) ? self::local_time( sanitize_text_field( wp_unslash( $_POST['end'] ) ) ) : null;
+		$result = self::create_manual( $kind, $title, $note, $start, $end );
+		if ( is_wp_error( $result ) ) {
+			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 409 ) );
 		}
-		$result = self::with_calendar_lock(
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
+		exit;
+	}
+
+	public static function create_manual( string $kind, string $title, string $note, ?int $start, ?int $end ) {
+		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			return new WP_Error( 'bil_forbidden', 'Forbidden' );
+		}
+		$title = sanitize_text_field( $title );
+		$note  = sanitize_textarea_field( $note );
+		if ( ! in_array( $kind, array( 'bil_r_blocked', 'bil_r_confirmed' ), true ) || null === $start || null === $end || $start <= 0 || $end <= $start || '' === $title || strlen( $title ) > 120 || strlen( $note ) > 2000 ) {
+			return new WP_Error( 'bil_rental_invalid', __( 'Kontroller leieperioden og feltene.', 'bjornevatn-il' ) );
+		}
+		return self::with_calendar_lock(
 			static function () use ( $kind, $title, $note, $start, $end ) {
 				$available = self::available( $start, $end, 0, 'bil_r_blocked' === $kind );
 				if ( true !== $available ) {
@@ -1369,7 +1520,7 @@ final class BIL_WP_Rental {
 					array(
 						'post_type'   => self::TYPE,
 						'post_status' => 'draft',
-						'post_title'  => $title,
+						'post_title'  => wp_slash( $title ),
 					),
 					true
 				);
@@ -1381,7 +1532,7 @@ final class BIL_WP_Rental {
 					'end'           => $end,
 					'internal_note' => $note,
 				) as $key => $value ) {
-					if ( false === add_post_meta( $id, '_bil_rental_' . $key, $value, true ) ) {
+					if ( false === add_post_meta( $id, '_bil_rental_' . $key, wp_slash( $value ), true ) ) {
 						wp_delete_post( $id, true );
 						return new WP_Error( 'bil_rental_write', __( 'Kunne ikke lagre utleien.', 'bjornevatn-il' ) );
 					}
@@ -1400,11 +1551,6 @@ final class BIL_WP_Rental {
 				return $id;
 			}
 		);
-		if ( is_wp_error( $result ) ) {
-			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 409 ) );
-		}
-		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
-		exit;
 	}
 
 	public static function render_settings(): void {

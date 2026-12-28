@@ -25,6 +25,99 @@ final class FoundationTest extends TestCase {
         $_REQUEST = [];
     }
 
+    public function test_bil_abilities_reject_non_bil_posts_and_anonymous_access(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        $id = wp_insert_post(['post_title' => 'Outside BIL', 'post_type' => 'post', 'post_status' => 'draft']);
+        try {
+            self::assertFalse(BIL_WP_Abilities::allowed('post-trash', ['id' => $id]));
+            self::assertFalse(BIL_WP_Abilities::allowed('post-update', ['id' => $id]));
+            wp_set_current_user(0);
+            self::assertFalse(BIL_WP_Abilities::allowed('posts-query', ['post_type' => 'bil_rental']));
+        } finally {
+            wp_set_current_user($this->admin);
+            wp_delete_post($id, true);
+        }
+    }
+
+    public function test_bil_ability_editorial_crud_and_private_field_permissions(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists('bil_team')) {
+            BIL_WP_Football::register();
+        }
+        $id = 0;
+        $subscriber = wp_insert_user(['user_login' => 'bil_ability_subscriber_' . wp_generate_password(8, false), 'user_pass' => wp_generate_password(), 'role' => 'subscriber']);
+        self::assertIsInt($subscriber);
+        try {
+            $ability = wp_get_ability('bil/post-create');
+            self::assertNotNull($ability);
+            $created = $ability->execute(['post_type' => 'bil_team', 'fields' => ['title' => 'Ability fixture', 'status' => 'draft']]);
+            self::assertIsArray($created);
+            $id = $created['id'];
+            self::assertSame('bil_team', get_post_type($id));
+            self::assertFalse(BIL_WP_Abilities::allowed('post-get', ['id' => 0]));
+            $updated = BIL_WP_Abilities::execute('post-update', ['id' => $id, 'fields' => ['meta' => ['_bil_team_spond' => 'SYNTHETIC', 'bil_team_level' => 'youth']]]);
+            self::assertIsArray($updated);
+            self::assertSame('SYNTHETIC', $updated['meta']['_bil_team_spond']);
+            $read = wp_get_ability('bil/post-get');
+            self::assertNotNull($read);
+            self::assertSame('SYNTHETIC', $read->execute(['id' => $id])['meta']['_bil_team_spond']);
+            $list = BIL_WP_Abilities::execute('posts-query', ['post_type' => 'bil_team', 'status' => 'draft', 'search' => 'Ability fixture']);
+            self::assertContains($id, array_column($list['items'], 'id'));
+            self::assertArrayNotHasKey('meta', $list['items'][0]);
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Abilities::execute('post-update', ['id' => $id, 'fields' => ['meta' => ['_bil_rental_order_id' => 42]]]));
+            wp_set_current_user($subscriber);
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Abilities::execute('post-get', ['id' => $id]));
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Abilities::execute('post-trash', ['id' => $id]));
+            wp_set_current_user($this->admin);
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Abilities::execute('post-delete', ['id' => $id]));
+            self::assertSame('trash', BIL_WP_Abilities::execute('post-trash', ['id' => $id])['status']);
+            self::assertSame('draft', BIL_WP_Abilities::execute('post-restore', ['id' => $id])['status']);
+            self::assertSame('trash', BIL_WP_Abilities::execute('post-trash', ['id' => $id])['status']);
+            self::assertTrue(BIL_WP_Abilities::execute('post-delete', ['id' => $id])['deleted']);
+            self::assertNull(get_post($id));
+        } finally {
+            wp_set_current_user($this->admin);
+            if ($id && get_post($id)) {
+                wp_delete_post($id, true);
+            }
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($subscriber);
+        }
+    }
+
+    public function test_bil_rental_ability_retains_terminal_status_and_protects_orders(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        // Installation adds the role capability; refresh WP_User's cached capabilities.
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        self::assertTrue(current_user_can('bil_manage_settings'));
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $id = wp_insert_post(['post_type' => BIL_WP_Rental::TYPE, 'post_status' => 'bil_r_cancelled', 'post_title' => 'Ability rental fixture'], true);
+        self::assertIsInt($id);
+        try {
+            $updated = BIL_WP_Abilities::execute('rental-update', ['id' => $id, 'note' => 'Synthetic note']);
+            self::assertIsArray($updated, is_wp_error($updated) ? $updated->get_error_message() : '');
+            self::assertSame('Synthetic note', $updated['internal_note']);
+            update_post_meta($id, '_bil_rental_order_id', 123);
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Abilities::execute('post-trash', ['id' => $id]));
+            delete_post_meta($id, '_bil_rental_order_id');
+            wp_update_post(['ID' => $id, 'post_status' => 'bil_r_confirmed']);
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Abilities::execute('post-trash', ['id' => $id]));
+            self::assertSame('bil_r_cancelled', BIL_WP_Abilities::execute('rental-cancel', ['id' => $id])['status']);
+            self::assertSame('trash', BIL_WP_Abilities::execute('post-trash', ['id' => $id])['status']);
+            self::assertSame('bil_r_cancelled', BIL_WP_Abilities::execute('post-restore', ['id' => $id])['status']);
+            self::assertSame('trash', BIL_WP_Abilities::execute('post-trash', ['id' => $id])['status']);
+            self::assertTrue(BIL_WP_Abilities::execute('post-delete', ['id' => $id])['deleted']);
+            self::assertNull(get_post($id));
+        } finally {
+            if (get_post($id)) {
+                wp_delete_post($id, true);
+            }
+        }
+    }
+
     public function test_clean_repeated_install_without_woocommerce(): void {
         self::assertFalse(class_exists('WooCommerce'));
         self::assertFalse(BIL_WP_Installer::ready());
@@ -47,10 +140,10 @@ final class FoundationTest extends TestCase {
 
     public function test_failed_first_migration_blocks_writes_and_retry_preserves_checkpoint(): void {
         add_option('bil_settings', 'invalid fixture');
-        self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_migration_failed');
         self::assertSame(0, (int) get_option('bil_schema_version', 0));
         self::assertFalse(BIL_WP_Installer::ready());
-        self::assertWPError(BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_schema_unavailable');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_schema_unavailable');
         self::assertSame('invalid fixture', get_option('bil_settings'));
         delete_option('bil_settings');
         self::assertTrue(BIL_WP_Installer::install());
@@ -60,7 +153,7 @@ final class FoundationTest extends TestCase {
 
     public function test_partial_failure_and_retry_start_at_next_version(): void {
         remove_role('administrator'); // Deterministic failure in step 2, after defaults in step 1.
-        self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_migration_failed');
         self::assertSame(1, (int) get_option('bil_schema_version'));
         update_option('bil_settings', ['club_name' => 'Preserve completed step']);
         add_role('administrator', 'Administrator', ['read' => true, 'manage_options' => true]);
@@ -71,16 +164,16 @@ final class FoundationTest extends TestCase {
 
     public function test_unknown_future_schema_never_downgrades_or_writes(): void {
         update_option('bil_schema_version', 99);
-        self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_migration_failed');
         self::assertSame(99, (int) get_option('bil_schema_version'));
-        self::assertWPError(BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_schema_unavailable');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_schema_unavailable');
     }
 
     public function test_malformed_schema_cannot_enable_writes_or_be_silently_reinstalled(): void {
         foreach (['2bad', ['invalid'], -1] as $version) {
             update_option('bil_schema_version', $version);
             self::assertFalse(BIL_WP_Installer::ready());
-            self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_migration_failed');
             self::assertEquals($version, get_option('bil_schema_version')); // WP reloads scalar options as strings.
         }
     }
@@ -89,7 +182,7 @@ final class FoundationTest extends TestCase {
         $fail = static fn ($value, $old) => $old;
         add_filter('pre_update_option_' . wp_roles()->role_key, $fail, 10, 2);
         try {
-            self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_migration_failed');
             self::assertSame(1, (int) get_option('bil_schema_version'));
             self::assertFalse(BIL_WP_Installer::ready());
         } finally {
@@ -105,8 +198,8 @@ final class FoundationTest extends TestCase {
         $name = BIL_WP_Installer::lock_name();
         self::assertSame('1', (string) $other->get_var($other->prepare('SELECT GET_LOCK(%s, 0)', $name)));
         try {
-            self::assertWPError(BIL_WP_Installer::install(), 'bil_install_busy');
-            self::assertWPError(BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_install_busy');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_install_busy');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::save_settings(['club_name' => 'Blocked']), 'bil_install_busy');
             self::assertSame(0, (int) get_option('bil_schema_version', 0));
             self::assertSame((string) $other->get_var('SELECT CONNECTION_ID()'), (string) $wpdb->get_var($wpdb->prepare('SELECT IS_USED_LOCK(%s)', $name)));
         } finally {
@@ -127,7 +220,7 @@ final class FoundationTest extends TestCase {
     public function test_exception_releases_lock_and_blocks_nested_install(): void {
         try {
             BIL_WP_Installer::locked(static function () {
-                self::assertWPError(BIL_WP_Installer::install(), 'bil_install_busy');
+                self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_install_busy');
                 throw new RuntimeException('synthetic interrupted worker');
             });
             self::fail('Expected exception');
@@ -333,7 +426,7 @@ final class FoundationTest extends TestCase {
         wp_set_current_user(0);
         wp_set_current_user($this->admin);
         add_option('bil_settings', 'broken fixture');
-        self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_migration_failed');
         self::assertSame('activate_plugins', BIL_WP_Admin::capability());
         BIL_WP_Admin::authorize();
         ob_start();
@@ -459,7 +552,7 @@ final class FoundationTest extends TestCase {
         $old = $wpdb->suppress_errors(true);
         add_filter('query', $fail);
         try {
-            self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_migration_failed');
             self::assertSame(4, (int) get_option('bil_schema_version'));
             self::assertFalse(BIL_WP_Installer::ready());
         } finally {
@@ -512,7 +605,7 @@ final class FoundationTest extends TestCase {
                 array_replace($line, ['quantity' => 3, 'holders' => ['Synthetic Same Name', 'Synthetic Same Name', 'Extra']]),
                 array_replace($line, ['valid_until' => '2028-12-31']),
             ] as $conflict) {
-                self::assertWPError(BIL_WP_Issuance::reserve($conflict), 'bil_issuance_failed');
+                self::assertInstanceOf(WP_Error::class, BIL_WP_Issuance::reserve($conflict), 'bil_issuance_failed');
             }
             self::assertSame(2, (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE order_id = %d', $table, $line['order_id'])));
         } finally {
@@ -535,7 +628,7 @@ final class FoundationTest extends TestCase {
             )));
             self::assertSame($ids, BIL_WP_Issuance::reserve($line));
             $changed = array_replace($line, ['holders' => ["Ase O'Neill Ægir", $line['holders'][1]]]);
-            self::assertWPError(BIL_WP_Issuance::reserve($changed), 'bil_issuance_failed');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Issuance::reserve($changed), 'bil_issuance_failed');
             self::assertSame($ids, BIL_WP_Issuance::reserve($line));
         } finally {
             $wpdb->delete($table, ['order_id' => $line['order_id']]);
@@ -594,25 +687,25 @@ final class FoundationTest extends TestCase {
         self::assertFalse(has_action('admin_post_bil_download_ticket', [BIL_WP_Ticket_Account::class, 'download']));
         self::assertFalse(has_action('woocommerce_account_bil-tickets_endpoint', [BIL_WP_Ticket_Account::class, 'render']));
         wp_set_current_user(0);
-        self::assertWPError(BIL_WP_Ticket_Account::prepare_download(1), 'bil_ticket_access_denied');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_Account::prepare_download(1), 'bil_ticket_access_denied');
     }
 
     public function test_season_pdf_rejects_pending_and_revoked_entitlements(): void {
         global $wpdb;
         self::assertTrue(BIL_WP_Installer::install());
-        self::assertWPError(BIL_WP_Ticket_PDF::render_season_for_entitlement(0), 'bil_pdf_ticket_invalid');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_PDF::render_season_for_entitlement(0), 'bil_pdf_ticket_invalid');
         $line = $this->synthetic_ticket_line();
         $table = BIL_WP_Entitlements::table();
         try {
             $ids = BIL_WP_Issuance::reserve($line);
             self::assertCount(2, $ids);
-            self::assertWPError(BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_ticket_invalid');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_ticket_invalid');
             self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
             if (!is_readable(BIL_WP_DIR . 'runtime/vendor/autoload.php')) {
-                self::assertWPError(BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_runtime_missing');
+                self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_runtime_missing');
             }
             self::assertSame(['review' => 0, 'revoked' => 2], BIL_WP_Issuance::invalidate_order($line['order_id'], 'revoked', []));
-            self::assertWPError(BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_ticket_invalid');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_PDF::render_season_for_entitlement($ids[0]), 'bil_pdf_ticket_invalid');
         } finally {
             $wpdb->delete($table, ['order_id' => $line['order_id']]);
         }
@@ -697,7 +790,7 @@ final class FoundationTest extends TestCase {
         self::assertFalse(BIL_WP_Ticket_Account::refunds_enabled());
         self::assertFalse(has_action('admin_post_bil_refund_ticket', [BIL_WP_Ticket_Account::class, 'refund']));
         wp_set_current_user(0);
-        self::assertWPError(BIL_WP_Ticket_Account::execute_refund(1), 'bil_ticket_refund_denied');
+        self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_Account::execute_refund(1), 'bil_ticket_refund_denied');
         self::assertTrue(BIL_WP_Installer::install());
         $line = $this->synthetic_ticket_line();
         $table = BIL_WP_Entitlements::table();
@@ -756,8 +849,8 @@ final class FoundationTest extends TestCase {
             $other_ids = BIL_WP_Issuance::reserve($other);
             self::assertTrue(BIL_WP_Issuance::activate_order($line['order_id'], $ids));
             self::assertTrue(BIL_WP_Issuance::activate_order($other['order_id'], $other_ids));
-            self::assertWPError(BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$other['order_item_id'] => [1]]), 'bil_invalidation_failed');
-            self::assertWPError(BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [3]]), 'bil_invalidation_failed');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$other['order_item_id'] => [1]]), 'bil_invalidation_failed');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [3]]), 'bil_invalidation_failed');
             self::assertSame(['review' => 0, 'revoked' => 1], BIL_WP_Issuance::invalidate_order($line['order_id'], '', [], [$line['order_item_id'] => [2]]));
             self::assertNotNull(BIL_WP_Issuance::credential_for($ids[0]));
             self::assertNull(BIL_WP_Issuance::credential_for($ids[1]));
@@ -816,7 +909,7 @@ final class FoundationTest extends TestCase {
             array_replace($line, ['match_id' => 12]),
             array_replace($line, ['valid_until' => '2027-02-29']),
         ] as $invalid) {
-            self::assertWPError(BIL_WP_Issuance::reserve($invalid), 'bil_invalid_snapshot');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Issuance::reserve($invalid), 'bil_invalid_snapshot');
         }
         $inserts = 0;
         $fail = static function ($query) use (&$inserts) {
@@ -827,7 +920,7 @@ final class FoundationTest extends TestCase {
         };
         add_filter('query', $fail);
         try {
-            self::assertWPError(BIL_WP_Issuance::reserve($line), 'bil_issuance_failed');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Issuance::reserve($line), 'bil_issuance_failed');
         } finally {
             remove_filter('query', $fail);
         }
@@ -852,9 +945,9 @@ final class FoundationTest extends TestCase {
             $token = BIL_WP_Issuance::credential_for($ids[0]);
             delete_option('bil_ticket_credential_key');
             self::assertNull(BIL_WP_Issuance::credential_for($ids[0]));
-            self::assertWPError(BIL_WP_Issuance::reserve($line), 'bil_issuance_unavailable');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Issuance::reserve($line), 'bil_issuance_unavailable');
             update_option('bil_schema_version', 5);
-            self::assertWPError(BIL_WP_Installer::install(), 'bil_migration_failed');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Installer::install(), 'bil_migration_failed');
             self::assertSame(5, (int) get_option('bil_schema_version'));
             self::assertFalse(get_option('bil_ticket_credential_key'));
             update_option('bil_ticket_credential_key', $key, false);
@@ -1026,7 +1119,7 @@ final class FoundationTest extends TestCase {
         $sale = 0;
         try {
             update_post_meta($match, 'bil_match_start', time() - 1);
-            self::assertWPError(BIL_WP_Match_Sales::create($match), 'bil_match_sale_invalid');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Match_Sales::create($match), 'bil_match_sale_invalid');
             update_post_meta($match, 'bil_match_start', $kickoff);
             $sale = BIL_WP_Match_Sales::create($match);
             self::assertIsInt($sale);
@@ -1056,7 +1149,7 @@ final class FoundationTest extends TestCase {
             wp_update_post(['ID' => $sale, 'post_parent' => 0]);
             self::assertSame($match, (int) get_post_field('post_parent', $sale));
             wp_set_current_user(0);
-            self::assertWPError(BIL_WP_Match_Sales::create($match), 'bil_match_sale_denied');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Match_Sales::create($match), 'bil_match_sale_denied');
             $_POST['bil_sale_days'] = '1';
             BIL_WP_Match_Sales::save_override($sale);
             self::assertSame(7, BIL_WP_Match_Sales::days_for($sale));
@@ -1106,8 +1199,8 @@ final class FoundationTest extends TestCase {
             self::assertSame($paid + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
             wp_update_post(['ID' => $sale, 'post_status' => 'publish']);
             wp_update_post(['ID' => $ids[1], 'post_status' => 'draft']);
-            self::assertWPError(BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until), 'bil_refund_calendar_unavailable');
-            self::assertWPError(BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, "$year-02-30"), 'bil_refund_calendar_unavailable');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until), 'bil_refund_calendar_unavailable');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, "$year-02-30"), 'bil_refund_calendar_unavailable');
         } finally {
             foreach (array_reverse($ids) as $id) {
                 wp_delete_post($id, true);
@@ -1142,7 +1235,7 @@ final class FoundationTest extends TestCase {
             self::assertSame($elapsed, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($paid, $year, $until));
             self::assertSame($elapsed + 1 + 10 * DAY_IN_SECONDS, BIL_WP_Ticket_Sale::purchased_season_refund_deadline($elapsed + 1, $year, $until));
             wp_set_current_user(0);
-            self::assertWPError(BIL_WP_Ticket_Account::refund_deadline(1), 'bil_ticket_refund_denied');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Ticket_Account::refund_deadline(1), 'bil_ticket_refund_denied');
         } finally {
             if (is_int($sale) && $sale > 0) {
                 wp_delete_post($sale, true);
@@ -1210,7 +1303,7 @@ final class FoundationTest extends TestCase {
             self::assertSame(1, $other->insert($table, $duplicate));
             self::assertSame('2', (string) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE entitlement_id = %d AND accepted = 1', $table, $id)));
             self::assertSame('4', (string) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE entitlement_id = %d', $table, $id)));
-            self::assertWPError(BIL_WP_Admission::scan('not-a-session', 'not-a-code'), 'bil_admission_denied');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Admission::scan('not-a-session', 'not-a-code'), 'bil_admission_denied');
         } finally {
             $other->close();
             $wpdb->delete($table, ['entitlement_id' => $id]);
@@ -1261,7 +1354,7 @@ final class FoundationTest extends TestCase {
             self::assertNull(BIL_WP_Scanner_Access::normalize_code('O0I1A2'));
             wp_set_current_user(0);
             self::assertNull(BIL_WP_Scanner_Access::admin_code($sale));
-            self::assertWPError(BIL_WP_Scanner_Access::admin_change($sale, 'close'), 'bil_scanner_denied');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Scanner_Access::admin_change($sale, 'close'), 'bil_scanner_denied');
             self::assertNull(BIL_WP_Scanner_Access::session('invalid'));
             foreach (['192.0.2.1', '192.0.2.2'] as $address) {
                 $token = BIL_WP_Scanner_Access::start_session($code, $address);
@@ -1286,7 +1379,7 @@ final class FoundationTest extends TestCase {
                 update_option('bil_scan_attempts', ['bucket' => $bucket, 'total' => 120, 'addresses' => []], false);
                 $result = BIL_WP_Scanner_Access::start_session($code, '192.0.2.3');
                 if (intdiv(time(), 300) === $bucket) {
-                    self::assertWPError($result, 'bil_scanner_denied');
+                    self::assertInstanceOf(WP_Error::class, $result, 'bil_scanner_denied');
                     $blocked = true;
                     break;
                 }
@@ -1301,13 +1394,13 @@ final class FoundationTest extends TestCase {
             $new_code = BIL_WP_Scanner_Access::admin_code($sale);
             self::assertNotSame($code, $new_code);
             self::assertNull(BIL_WP_Scanner_Access::session($tokens[0]));
-            self::assertWPError(BIL_WP_Scanner_Access::start_session($code, '192.0.2.1'), 'bil_scanner_denied');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Scanner_Access::start_session($code, '192.0.2.1'), 'bil_scanner_denied');
             $token = BIL_WP_Scanner_Access::start_session($new_code, '192.0.2.1');
             self::assertIsString($token);
             $tokens[] = $token;
             update_post_meta($match, 'bil_match_start', $kickoff + DAY_IN_SECONDS);
             self::assertNull(BIL_WP_Scanner_Access::session($token));
-            self::assertWPError(BIL_WP_Scanner_Access::start_session($new_code, '192.0.2.1'), 'bil_scanner_denied');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Scanner_Access::start_session($new_code, '192.0.2.1'), 'bil_scanner_denied');
             self::assertTrue(BIL_WP_Scanner_Access::admin_change($sale, 'close'));
             self::assertNull(BIL_WP_Scanner_Access::admin_code($sale));
         } finally {

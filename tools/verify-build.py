@@ -18,6 +18,7 @@ with ZipFile(archive) as package:
     assert names == ['bjornevatn-il-wp-plugin/' + name for name in package_files()]
     for name in names:
         assert package.read(name) == (root / name.split('/', 1)[1]).read_bytes()
+    assert 'bjornevatn-il-wp-plugin/includes/core/class-abilities.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-ticket-sale.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-issuance.php' in names
     assert 'bjornevatn-il-wp-plugin/includes/core/class-entitlements.php' in names
