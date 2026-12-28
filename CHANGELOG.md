@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.6 — 2026-12-28
+
+- Replace expanded rental list cards with a compact native WordPress list and individual protected detail pages.
+- Keep contact details, notes, order links and validated rental actions on the detail page, including direct links from the admin calendar.
+
 ## 0.7.5 — 2026-12-28
 
 - Add authenticated WordPress Abilities for BIL editorial, ticket-match and rental administration.
