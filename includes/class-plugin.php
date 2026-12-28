@@ -7,6 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class BIL_WP_Plugin {
 	public static function register(): void {
 		require_once __DIR__ . '/core/class-capabilities.php';
+		require_once __DIR__ . '/core/class-abilities.php';
 		require_once __DIR__ . '/core/class-installer.php';
 		require_once __DIR__ . '/core/class-seasons.php';
 		require_once __DIR__ . '/core/class-entitlements.php';
@@ -35,6 +36,8 @@ final class BIL_WP_Plugin {
 	public static function boot(): void {
 		// Only implemented modules may register hooks. No automatic discovery.
 		BIL_WP_Admin::register();
+		add_action( 'wp_abilities_api_categories_init', array( BIL_WP_Abilities::class, 'category' ) );
+		add_action( 'wp_abilities_api_init', array( BIL_WP_Abilities::class, 'register' ) );
 		if ( class_exists( 'WooCommerce' ) ) {
 			BIL_WP_Season_Checkout::register();
 			BIL_WP_Paid_Season_Orders::register();
