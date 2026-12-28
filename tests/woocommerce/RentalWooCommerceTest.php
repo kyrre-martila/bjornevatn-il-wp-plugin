@@ -20,6 +20,7 @@ final class RentalWooCommerceTest extends TestCase {
             self::assertTrue(BIL_WP_Ticket_Account::validate_profile_phone(new WP_Error())->has_errors());
         } finally {
             $_POST = $previous;
+            require_once ABSPATH . 'wp-admin/includes/user.php';
             wp_delete_user($id);
         }
     }
