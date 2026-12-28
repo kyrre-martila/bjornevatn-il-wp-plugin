@@ -87,6 +87,10 @@ final class FoundationTest extends TestCase {
 
     public function test_bil_rental_ability_retains_terminal_status_and_protects_orders(): void {
         self::assertTrue(BIL_WP_Installer::install());
+        // Installation adds the role capability; refresh WP_User's cached capabilities.
+        wp_set_current_user(0);
+        wp_set_current_user($this->admin);
+        self::assertTrue(current_user_can('bil_manage_settings'));
         if (!post_type_exists(BIL_WP_Rental::TYPE)) {
             BIL_WP_Rental::register();
         }
@@ -94,6 +98,7 @@ final class FoundationTest extends TestCase {
         self::assertIsInt($id);
         try {
             $updated = BIL_WP_Abilities::execute('rental-update', ['id' => $id, 'note' => 'Synthetic note']);
+            self::assertIsArray($updated, is_wp_error($updated) ? $updated->get_error_message() : '');
             self::assertSame('Synthetic note', $updated['internal_note']);
             update_post_meta($id, '_bil_rental_order_id', 123);
             self::assertInstanceOf(WP_Error::class, BIL_WP_Abilities::execute('post-trash', ['id' => $id]));
