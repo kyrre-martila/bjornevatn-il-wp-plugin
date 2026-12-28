@@ -494,15 +494,43 @@ final class BIL_WP_Match_Sales {
 			return;
 		}
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact bounded integer validation below; blank removes override.
-		$value = wp_unslash( $_POST['bil_sale_days'] );
+		$value  = wp_unslash( $_POST['bil_sale_days'] );
+		$result = self::set_override( $id, $value );
+		if ( is_wp_error( $result ) ) {
+			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => 400 ) );
+		}
+	}
+
+	public static function set_status( int $id, string $status ) {
+		if ( $id <= 0 || ! BIL_WP_Installer::ready() || self::TYPE !== get_post_type( $id ) || ! current_user_can( 'edit_post', $id ) ) {
+			return new WP_Error( 'bil_forbidden', 'Forbidden' );
+		}
+		$record = get_post( $id );
+		if ( ! in_array( $status, array( 'draft', 'publish', 'pending', 'private' ), true ) || 'trash' === $record->post_status || ( 'publish' === $status && null === self::source( $record->post_parent ) ) || ! self::retain_elapsed( $record ) ) {
+			return new WP_Error( 'bil_invalid_status', 'Invalid ticket match status' );
+		}
+		return wp_update_post(
+			array(
+				'ID'          => $id,
+				'post_status' => $status,
+			),
+			true
+		);
+	}
+
+	public static function set_override( int $id, $value ) {
+		if ( $id <= 0 || ! BIL_WP_Installer::ready() || self::TYPE !== get_post_type( $id ) || ! current_user_can( 'edit_post', $id ) ) {
+			return new WP_Error( 'bil_forbidden', 'Forbidden' );
+		}
 		if ( '' === $value ) {
 			delete_post_meta( $id, self::OVERRIDE );
-			return;
+			return ! metadata_exists( 'post', $id, self::OVERRIDE );
 		}
 		$days = self::normalize_days( $value );
 		if ( null === $days ) {
-			wp_die( esc_html__( 'Velg et heltall mellom 0 og 365 dager.', 'bjornevatn-il' ), '', array( 'response' => 400 ) );
+			return new WP_Error( 'bil_invalid_days', __( 'Velg et heltall mellom 0 og 365 dager.', 'bjornevatn-il' ) );
 		}
 		update_post_meta( $id, self::OVERRIDE, $days );
+		return (string) $days === (string) get_post_meta( $id, self::OVERRIDE, true );
 	}
 }
