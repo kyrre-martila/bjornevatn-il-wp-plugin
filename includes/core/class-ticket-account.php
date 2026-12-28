@@ -15,7 +15,7 @@ final class BIL_WP_Ticket_Account {
 		add_filter( 'woocommerce_registration_errors', array( self::class, 'validate_registration_phone' ) );
 		add_action( 'woocommerce_created_customer', array( self::class, 'save_phone' ) );
 		add_action( 'woocommerce_edit_account_form_fields', array( self::class, 'phone_field' ) );
-		add_action( 'woocommerce_save_account_details_errors', array( self::class, 'validate_registration_phone' ) );
+		add_action( 'woocommerce_save_account_details_errors', array( self::class, 'validate_profile_phone' ) );
 		add_action( 'woocommerce_save_account_details', array( self::class, 'save_phone' ) );
 		add_filter( 'woocommerce_get_query_vars', array( self::class, 'query_vars' ) );
 		add_filter( 'woocommerce_account_menu_items', array( self::class, 'menu_items' ) );
@@ -61,6 +61,15 @@ final class BIL_WP_Ticket_Account {
 	}
 
 	public static function validate_registration_phone( WP_Error $errors ): WP_Error {
+		// Checkout has its own billing fields; this hook also runs outside account registration.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Native registration handler verifies the nonce.
+		if ( ! isset( $_POST['register'] ) ) {
+			return $errors;
+		}
+		return self::validate_profile_phone( $errors );
+	}
+
+	public static function validate_profile_phone( WP_Error $errors ): WP_Error {
 		$phone = self::submitted_phone();
 		if ( ! preg_match( '/^\\+?[0-9 ()-]+$/D', $phone ) || ! preg_match( '/^[0-9]{8,15}$/D', preg_replace( '/[^0-9]/', '', $phone ) ) ) {
 			$errors->add( 'bil_phone_invalid', __( 'Oppgi et gyldig mobilnummer.', 'bjornevatn-il' ) );
@@ -70,7 +79,7 @@ final class BIL_WP_Ticket_Account {
 
 	public static function save_phone( int $customer_id ): void {
 		$phone = self::submitted_phone();
-		if ( '' !== $phone && ! self::validate_registration_phone( new WP_Error() )->has_errors() ) {
+		if ( '' !== $phone && ! self::validate_profile_phone( new WP_Error() )->has_errors() ) {
 			update_user_meta( $customer_id, 'billing_phone', $phone );
 		}
 	}
