@@ -69,6 +69,7 @@ final class BIL_WP_Rental {
 		add_shortcode( 'bil_rental_calendar', array( self::class, 'calendar_shortcode' ) );
 		add_shortcode( 'bil_rental_form', array( self::class, 'form_shortcode' ) );
 		add_action( 'admin_post_bil_decide_rental', array( self::class, 'decision_handler' ) );
+		add_action( 'admin_post_bil_delete_rental', array( self::class, 'delete_handler' ) );
 		add_action( 'admin_post_bil_cancel_manual_rental', array( self::class, 'cancel_manual_handler' ) );
 		foreach ( self::statuses() as $status => $label ) {
 			register_post_status(
@@ -888,6 +889,9 @@ final class BIL_WP_Rental {
 				echo '<p><a href="' . esc_url( $order->get_edit_order_url() ) . '">' . esc_html__( 'Vis betalingsordre', 'bjornevatn-il' ) . '</a></p>';
 			}
 		}
+		if ( self::can_delete_record( $record ) ) {
+			echo '<p><button type="submit" class="button-link-delete" form="bil-rental-delete-' . esc_attr( (string) $id ) . '">' . esc_html__( 'Slett', 'bjornevatn-il' ) . '</button></p>';
+		}
 		$form = 'bil-rental-action-' . $id;
 		if ( 'bil_r_requested' === $record->post_status ) {
 			echo '<p><button type="submit" form="' . esc_attr( $form ) . '" class="button button-primary" name="decision" value="approve">' . esc_html__( 'Godkjenn', 'bjornevatn-il' ) . '</button> ';
@@ -912,6 +916,12 @@ final class BIL_WP_Rental {
 			if ( ! $record instanceof WP_Post || self::TYPE !== $record->post_type ) {
 				continue;
 			}
+			if ( self::can_delete_record( $record ) ) {
+				echo '<form id="bil-rental-delete-' . esc_attr( (string) $record->ID ) . '" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+				echo '<input type="hidden" name="action" value="bil_delete_rental"><input type="hidden" name="rental_id" value="' . esc_attr( (string) $record->ID ) . '">';
+				wp_nonce_field( 'bil_delete_rental_' . $record->ID );
+				echo '</form>';
+			}
 			if ( 'bil_r_requested' === $record->post_status ) {
 				$action = 'bil_decide_rental';
 			} elseif ( self::is_manual( $record ) || 'bil_r_unpaid' === $record->post_status ) {
@@ -923,6 +933,39 @@ final class BIL_WP_Rental {
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( $action . '_' . $record->ID ) ) . '">';
 			echo '</form>';
 		}
+	}
+
+	/** Only unlinked, non-paid records may be removed. */
+	public static function can_delete_record( WP_Post $record ): bool {
+		return self::TYPE === $record->post_type
+			&& in_array( $record->post_status, array( 'bil_r_requested', 'bil_r_rejected', 'bil_r_cancelled', 'bil_r_expired' ), true )
+			&& ! get_post_meta( $record->ID, '_bil_rental_order_id', true );
+	}
+
+	public static function delete_record( int $id ) {
+		if ( ! current_user_can( 'bil_manage_settings' ) || ! BIL_WP_Installer::ready() ) {
+			return new WP_Error( 'bil_forbidden', 'Forbidden' );
+		}
+		return self::with_calendar_lock(
+			static function () use ( $id ) {
+				$record = get_post( $id );
+				if ( ! $record instanceof WP_Post || ! self::can_delete_record( $record ) ) {
+					return new WP_Error( 'bil_rental_delete_denied', 'Rental cannot be deleted' );
+				}
+				return wp_delete_post( $id, true ) ? true : new WP_Error( 'bil_rental_delete_failed', 'Deletion failed' );
+			}
+		);
+	}
+
+	public static function delete_handler(): void {
+		$id = isset( $_POST['rental_id'] ) ? absint( $_POST['rental_id'] ) : 0;
+		check_admin_referer( 'bil_delete_rental_' . $id );
+		$result = self::delete_record( $id );
+		if ( true !== $result ) {
+			wp_die( esc_html__( 'Leieforholdet kan ikke slettes.', 'bjornevatn-il' ) );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . self::TYPE ) );
+		exit;
 	}
 
 	/** Admin-only monthly calendar. Dates are displayed in the site timezone. */
