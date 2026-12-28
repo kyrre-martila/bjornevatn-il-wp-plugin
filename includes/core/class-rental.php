@@ -38,6 +38,9 @@ final class BIL_WP_Rental {
 			)
 		);
 		self::register_fields();
+		add_action( 'woocommerce_email_before_order_table', array( self::class, 'payment_email_button' ), 5, 4 );
+		add_filter( 'woocommerce_email_heading_customer_invoice', array( self::class, 'payment_email_heading' ), 10, 2 );
+		add_filter( 'woocommerce_email_subject_customer_invoice', array( self::class, 'payment_email_heading' ), 10, 2 );
 		// Cart and Store API must never sell a rental without an approved booking.
 		add_filter( 'woocommerce_is_purchasable', array( self::class, 'cart_purchasable' ), PHP_INT_MAX, 2 );
 		add_filter( 'woocommerce_add_to_cart_validation', array( self::class, 'validate_cart_add' ), PHP_INT_MAX, 2 );
@@ -1014,6 +1017,12 @@ final class BIL_WP_Rental {
 			$order->set_currency( 'NOK' );
 			$order->set_status( 'checkout-draft' );
 			$order->set_address( $customer->get_billing(), 'billing' );
+			if ( ! $order->get_billing_first_name() ) {
+				$order->set_billing_first_name( $customer->get_first_name() );
+			}
+			if ( ! $order->get_billing_last_name() ) {
+				$order->set_billing_last_name( $customer->get_last_name() );
+			}
 			if ( ! $order->get_billing_email() ) {
 				$order->set_billing_email( $customer->get_email() );
 			}
@@ -1046,6 +1055,29 @@ final class BIL_WP_Rental {
 			wc_get_logger()->error( 'Rental order creation failed for rental ' . $id, array( 'source' => 'bil-rental' ) );
 			return $error;
 		}
+	}
+
+	/** Keep native invoice delivery and payment authorization. */
+	public static function payment_email_heading( string $heading, $order ): string {
+		if ( $order instanceof WC_Order && 'bil_rental' === $order->get_created_via() && $order->needs_payment() ) {
+			return __( 'Leieforespørselen er godkjent – betal og bekreft', 'bjornevatn-il' );
+		}
+		return $heading;
+	}
+
+	public static function payment_email_button( $order, bool $sent_to_admin, bool $plain_text, $email ): void {
+		if ( $sent_to_admin || ! $order instanceof WC_Order || 'bil_rental' !== $order->get_created_via() || ! $order->needs_payment() || ! $email instanceof WC_Email || 'customer_invoice' !== $email->id ) {
+			return;
+		}
+		$url   = $order->get_checkout_payment_url();
+		$label = __( 'Betal og bekreft leie nå', 'bjornevatn-il' );
+		$intro = __( 'Leieforespørselen er godkjent. Fullfør betalingen for å bekrefte leien.', 'bjornevatn-il' );
+		if ( $plain_text ) {
+			echo esc_html( $intro . "\n" . $label . ': ' . $url . "\n\n" );
+			return;
+		}
+		echo '<p>' . esc_html( $intro ) . '</p>';
+		echo '<p style="text-align:center;margin:24px 0"><a style="display:block;background:#ffec04;color:#17132d;padding:18px 20px;border-radius:6px;font-size:18px;font-weight:bold;text-decoration:none" href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a></p>';
 	}
 
 	/** An incomplete or cancelled reservation must never expose a payable order. */
