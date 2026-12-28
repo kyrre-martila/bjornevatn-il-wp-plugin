@@ -2,6 +2,25 @@
 /** Native WordPress Abilities for BIL records. */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
+	/** Delegate editorial validation and authorization to the native REST controller. */
+	private static function editorial_write( string $name, array $input ) {
+		$id     = (int) ( $input['id'] ?? 0 );
+		$type   = $id ? get_post_type( $id ) : $input['post_type'];
+		$object = get_post_type_object( $type );
+		$fields = $input['fields'];
+		$keys   = array( 'title', 'content', 'excerpt', 'slug', 'status', 'featured_media', 'menu_order' );
+		if ( array_diff( array_keys( $fields ), $keys ) || ( isset( $fields['status'] ) && ! in_array( $fields['status'], array( 'draft', 'pending', 'publish', 'private', 'future' ), true ) ) ) {
+			return new WP_Error( 'bil_invalid_fields', 'Unsupported editorial fields' );
+		}
+		$route   = '/' . ( $object->rest_namespace ?: 'wp/v2' ) . '/' . ( $object->rest_base ?: $type );
+		$request = new WP_REST_Request( 'POST', $route . ( $id ? '/' . $id : '' ) );
+		$request->set_body_params( $fields );
+		$response = rest_do_request( $request );
+		if ( $response->is_error() ) {
+			return $response->as_error();
+		}
+		return self::record( get_post( (int) $response->get_data()['id'] ) );
+	}
 }
 
 final class BIL_WP_Abilities {
@@ -31,6 +50,19 @@ final class BIL_WP_Abilities {
 			),
 			'post-get'    => array( 'id' => $id ),
 			'post-trash'  => array( 'id' => $id ),
+			'post-restore' => array( 'id' => $id ),
+			'post-delete'  => array( 'id' => $id ),
+			'post-update'  => array(
+				'id'     => $id,
+				'fields' => array( 'type' => 'object' ),
+			),
+			'post-create'  => array(
+				'post_type' => array(
+					'type' => 'string',
+					'enum' => array( 'bil_team', 'bil_sponsor' ),
+				),
+				'fields'    => array( 'type' => 'object' ),
+			),
 		);
 		foreach ( $schemas as $name => $properties ) {
 			wp_register_ability(
@@ -51,8 +83,8 @@ final class BIL_WP_Abilities {
 					'meta'                => array(
 						'mcp'         => array( 'public' => true ),
 						'annotations' => array(
-							'readonly'    => 'post-trash' !== $name,
-							'destructive' => 'post-trash' === $name,
+							'readonly'    => in_array( $name, array( 'posts-query', 'post-get' ), true ),
+							'destructive' => in_array( $name, array( 'post-trash', 'post-delete' ), true ),
 						),
 					),
 				)
@@ -64,14 +96,20 @@ final class BIL_WP_Abilities {
 		if ( ! BIL_WP_Installer::ready() || ! is_user_logged_in() ) {
 			return false;
 		}
-		if ( 'posts-query' === $name ) {
+		if ( in_array( $name, array( 'posts-query', 'post-create' ), true ) ) {
 			$type = $input['post_type'] ?? '';
 			$obj  = in_array( $type, self::TYPES, true ) ? get_post_type_object( $type ) : null;
-			return $obj && current_user_can( $obj->cap->edit_posts );
+			return $obj && ( 'post-create' === $name ? in_array( $type, array( 'bil_team', 'bil_sponsor' ), true ) && current_user_can( $obj->cap->create_posts ) : current_user_can( $obj->cap->edit_posts ) );
 		}
 		$post = get_post( (int) ( $input['id'] ?? 0 ) );
 		if ( ! $post instanceof WP_Post || ! in_array( $post->post_type, self::TYPES, true ) ) {
 			return false;
+		}
+		if ( 'post-update' === $name ) {
+			return in_array( $post->post_type, array( 'bil_team', 'bil_sponsor' ), true ) && current_user_can( 'edit_post', $post->ID );
+		}
+		if ( in_array( $name, array( 'post-restore', 'post-delete' ), true ) ) {
+			return 'trash' === $post->post_status && in_array( $post->post_type, array( 'bil_team', 'bil_sponsor' ), true ) && current_user_can( 'delete_post', $post->ID );
 		}
 		if ( 'post-trash' === $name ) {
 			if ( BIL_WP_Rental::TYPE === $post->post_type ) {
@@ -79,7 +117,7 @@ final class BIL_WP_Abilities {
 			}
 			return in_array( $post->post_type, array( 'bil_team', 'bil_sponsor' ), true ) && current_user_can( 'delete_post', $post->ID );
 		}
-		return current_user_can( 'read_post', $post->ID );
+		return 'post-get' === $name && current_user_can( 'read_post', $post->ID );
 	}
 
 	private static function record( WP_Post $post ): array {
@@ -112,7 +150,14 @@ final class BIL_WP_Abilities {
 			}
 			return array( 'items' => $items );
 		}
+		if ( in_array( $name, array( 'post-create', 'post-update' ), true ) ) {
+			return self::editorial_write( $name, $input );
+		}
 		$id = (int) $input['id'];
+		if ( 'post-restore' === $name || 'post-delete' === $name ) {
+			$result = 'post-restore' === $name ? wp_untrash_post( $id ) : wp_delete_post( $id, true );
+			return $result ? array( 'id' => $id ) : new WP_Error( 'bil_post_action_failed', 'Post action failed' );
+		}
 		if ( 'post-get' === $name ) {
 			return self::record( get_post( $id ) );
 		}
