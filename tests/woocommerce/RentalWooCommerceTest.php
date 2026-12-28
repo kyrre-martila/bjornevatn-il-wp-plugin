@@ -305,7 +305,7 @@ final class RentalWooCommerceTest extends TestCase {
             self::assertStringContainsString('12345678', $html);
             self::assertSame(1, substr_count($html, 'review@example.test'));
             self::assertStringContainsString('Review purpose', $html);
-            self::assertStringContainsString('value="bil_update_rental_note"', $html);
+            self::assertStringContainsString('value="bil_update_rental"', $html);
             self::assertStringContainsString('value="bil_decide_rental"', $html);
             self::assertStringContainsString('value="' . wp_create_nonce('bil_decide_rental_' . $id) . '"', $html);
             self::assertStringContainsString('value="approve"', $html);
@@ -345,6 +345,98 @@ final class RentalWooCommerceTest extends TestCase {
             wp_delete_post($id, true);
             require_once ABSPATH . 'wp-admin/includes/user.php';
             wp_delete_user($customer);
+            wp_delete_user($staff);
+        }
+    }
+
+    public function test_manual_rental_edit_and_external_payment_without_order(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        if (!post_type_exists(BIL_WP_Rental::TYPE)) {
+            BIL_WP_Rental::register();
+        }
+        $previous = get_current_user_id();
+        $staff = wp_insert_user(['user_login' => 'rental_manual_' . wp_generate_password(12, false), 'user_pass' => wp_generate_password(), 'role' => 'subscriber']);
+        self::assertIsInt($staff);
+        get_user_by('id', $staff)->add_cap('bil_manage_settings');
+        $ids = [];
+        $start = current_datetime()->modify('+400 days')->setTime(10, 0);
+        $end = $start->modify('+12 hours');
+        $format = static fn ($date) => $date->format('Y-m-d\TH:i');
+        $ordersBefore = wc_get_orders(['limit' => 1, 'paginate' => true])->total;
+        try {
+            wp_set_current_user($staff);
+            $created = BIL_WP_Abilities::execute('rental-create', [
+                'kind' => 'bil_r_unpaid', 'title' => 'Manual customer', 'note' => 'Internal',
+                'start' => $format($start), 'end' => $format($end), 'price_ore' => 300000,
+                'manual_email' => 'manual@example.test', 'manual_phone' => '12345678',
+                'rate_name' => 'Day rental', 'customer_note' => 'Fixture',
+            ]);
+            self::assertIsArray($created, is_wp_error($created) ? $created->get_error_message() : '');
+            $id = $ids[] = $created['id'];
+            self::assertSame('bil_r_unpaid', $created['status']);
+            self::assertSame('300000', $created['price_ore']);
+            self::assertSame('manual@example.test', $created['manual_email']);
+            self::assertEmpty($created['order_id']);
+            self::assertFalse(BIL_WP_Rental::available($start->getTimestamp(), $end->getTimestamp()));
+            $otherStart = $start->modify('+30 days');
+            $otherEnd = $otherStart->modify('+12 hours');
+            $block = BIL_WP_Rental::create_manual('bil_r_blocked', 'Other booking', '', $otherStart->getTimestamp(), $otherEnd->getTimestamp());
+            self::assertIsInt($block);
+            $ids[] = $block;
+            $overlap = BIL_WP_Abilities::execute('rental-update', ['id' => $id, 'start' => $format($otherStart), 'end' => $format($otherEnd), 'price_ore' => 123]);
+            self::assertInstanceOf(WP_Error::class, $overlap);
+            self::assertSame('bil_rental_overlap', $overlap->get_error_code());
+            self::assertSame('300000', get_post_meta($id, '_bil_rental_price_ore', true));
+            $newStart = $start->modify('+10 days');
+            $newEnd = $newStart->modify('+12 hours');
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::update_details($id, ['price_ore' => -1]));
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::update_details($id, ['start' => $format($newEnd), 'end' => $format($newStart)]));
+            // A failed write must roll back preceding metadata changes.
+            $failPrice = static fn ($check, $postId, $key) => $postId === $id && $key === '_bil_rental_price_ore' ? false : $check;
+            add_filter('update_post_metadata', $failPrice, 10, 3);
+            try {
+                self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::update_details($id, ['start' => $format($newStart), 'end' => $format($newEnd), 'price_ore' => 400000]));
+            } finally {
+                remove_filter('update_post_metadata', $failPrice, 10);
+            }
+            self::assertSame((string) $start->getTimestamp(), get_post_meta($id, '_bil_rental_start', true));
+            $updated = BIL_WP_Abilities::execute('rental-update', ['id' => $id, 'start' => $format($newStart), 'end' => $format($newEnd), 'price_ore' => 400000, 'note' => 'Edited']);
+            self::assertIsArray($updated, is_wp_error($updated) ? $updated->get_error_message() : '');
+            self::assertSame('400000', $updated['price_ore']);
+            self::assertSame('Edited', $updated['internal_note']);
+            self::assertTrue(BIL_WP_Rental::available($start->getTimestamp(), $end->getTimestamp()));
+            self::assertFalse(BIL_WP_Rental::available($newStart->getTimestamp(), $newEnd->getTimestamp()));
+            // Linked (even unpaid) orders must not have their agreed terms mutated.
+            update_post_meta($id, '_bil_rental_order_id', 123);
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::update_details($id, ['price_ore' => 500000]));
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::update_details($id, ['paid_external' => true]));
+            delete_post_meta($id, '_bil_rental_order_id');
+            wp_set_current_user(0);
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::update_details($id, ['paid_external' => true]));
+            wp_set_current_user($staff);
+            $paid = BIL_WP_Abilities::execute('rental-update', ['id' => $id, 'paid_external' => true]);
+            self::assertIsArray($paid, is_wp_error($paid) ? $paid->get_error_message() : '');
+            self::assertSame('bil_r_confirmed', $paid['status']);
+            self::assertSame($staff, $paid['external_payment']['by']);
+            self::assertGreaterThan(0, $paid['external_payment']['at']);
+            self::assertEmpty($paid['order_id']);
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::update_details($id, ['price_ore' => 500000]));
+            self::assertTrue(BIL_WP_Rental::update_details($id, ['note' => 'Paid note']));
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::cancel_manual($id));
+            self::assertSame($id, BIL_WP_Rental::cancel_manual($id, true));
+            self::assertInstanceOf(WP_Error::class, BIL_WP_Rental::delete_record($id));
+            $direct = BIL_WP_Rental::create_manual('bil_r_unpaid', 'Already paid', '', $start->getTimestamp(), $end->getTimestamp(), ['price_ore' => 10000, 'paid_external' => true]);
+            self::assertIsInt($direct);
+            $ids[] = $direct;
+            self::assertSame('bil_r_confirmed', get_post_status($direct));
+            self::assertEmpty(get_post_meta($direct, '_bil_rental_order_id', true));
+            self::assertSame($ordersBefore, wc_get_orders(['limit' => 1, 'paginate' => true])->total);
+        } finally {
+            foreach ($ids as $id) {
+                wp_delete_post($id, true);
+            }
+            wp_set_current_user($previous);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
             wp_delete_user($staff);
         }
     }

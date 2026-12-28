@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.7 — 2026-12-29
+
+- Register manual rentals with contact details, agreed price and optional recorded external payment without creating WooCommerce orders.
+- Allow validated edits of unlinked, unpaid rental terms and notes via the detail screen and native Abilities. Preserve paid and order-linked financial history.
+- Remove rental bulk actions, add status colors and require explicit confirmation for trash actions.
+
 ## 0.7.6 — 2026-12-28
 
 - Replace expanded rental list cards with a compact native WordPress list and individual protected detail pages.

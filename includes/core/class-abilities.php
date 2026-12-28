@@ -64,18 +64,41 @@ final class BIL_WP_Abilities {
 				'fields'    => $fields,
 			),
 			'rental-create'     => array(
-				'kind'  => array(
+				'kind'          => array(
 					'type' => 'string',
-					'enum' => array( 'bil_r_blocked', 'bil_r_confirmed' ),
+					'enum' => array( 'bil_r_blocked', 'bil_r_confirmed', 'bil_r_unpaid' ),
 				),
-				'title' => $string,
-				'note'  => $string,
-				'start' => $string,
-				'end'   => $string,
+				'title'         => $string,
+				'note'          => $string,
+				'start'         => $string,
+				'end'           => $string,
+				'rate_name'     => $string,
+				'manual_email'  => $string,
+				'manual_phone'  => $string,
+				'customer_note' => $string,
+				'price_ore'     => array(
+					'type'    => 'integer',
+					'minimum' => 0,
+					'maximum' => 100000000,
+				),
+				'paid_external' => array( 'type' => 'boolean' ),
 			),
 			'rental-update'     => array(
-				'id'   => $id,
-				'note' => $string,
+				'id'            => $id,
+				'note'          => $string,
+				'start'         => $string,
+				'end'           => $string,
+				'title'         => $string,
+				'rate_name'     => $string,
+				'manual_email'  => $string,
+				'manual_phone'  => $string,
+				'customer_note' => $string,
+				'price_ore'     => array(
+					'type'    => 'integer',
+					'minimum' => 0,
+					'maximum' => 100000000,
+				),
+				'paid_external' => array( 'type' => 'boolean' ),
 			),
 			'rental-decide'     => array(
 				'id'       => $id,
@@ -110,8 +133,8 @@ final class BIL_WP_Abilities {
 			'post-trash'        => 'Move a permitted editorial or terminal unlinked rental record to the trash.',
 			'post-restore'      => 'Restore a permitted trashed record.',
 			'post-delete'       => 'Permanently delete an eligible record already in the trash. Match and ticket history is protected.',
-			'rental-create'     => 'Register a manual rental or club block. Start and end use site-local YYYY-MM-DDTHH:mm.',
-			'rental-update'     => 'Edit the internal note of an existing rental without changing financial or period data.',
+			'rental-create'     => 'Register a manual rental or club block without WooCommerce. Start and end use site-local YYYY-MM-DDTHH:mm; price_ore is NOK minor units. Set paid_external only when payment has actually been received.',
+			'rental-update'     => 'Edit an internal note or unlinked, unpaid rental terms. Dates use site-local YYYY-MM-DDTHH:mm; price_ore is NOK minor units. paid_external confirms actual external payment without creating an order. Linked or paid terms are locked.',
 			'rental-decide'     => 'Approve or reject a requested rental, including normal customer notifications.',
 			'rental-cancel'     => 'Release a manual or verified unpaid rental. For unpaid orders, verify cancellation before setting payment_checked.',
 			'match-sale-create' => 'Enable ticket sales for the canonical match ID.',
@@ -121,7 +144,9 @@ final class BIL_WP_Abilities {
 			$required = array_keys( $properties );
 			if ( 'posts-query' === $name ) {
 				$required = array( 'post_type' );
-			} elseif ( 'rental-cancel' === $name || 'match-sale-update' === $name ) {
+			} elseif ( 'rental-create' === $name ) {
+				$required = array( 'kind', 'title', 'note', 'start', 'end' );
+			} elseif ( in_array( $name, array( 'rental-cancel', 'rental-update', 'match-sale-update' ), true ) ) {
 				$required = array( 'id' );
 			}
 			$readonly = in_array( $name, array( 'posts-query', 'post-get' ), true );
@@ -226,7 +251,7 @@ final class BIL_WP_Abilities {
 				$result['bil_sponsor_level'] = wp_get_object_terms( $id, 'bil_sponsor_level', array( 'fields' => 'ids' ) );
 			}
 		} elseif ( BIL_WP_Rental::TYPE === $post->post_type ) {
-			foreach ( array( 'start', 'end', 'customer_id', 'order_id', 'payment_deadline', 'price_ore', 'rate_name', 'customer_note', 'internal_note' ) as $key ) {
+			foreach ( array( 'start', 'end', 'customer_id', 'order_id', 'payment_deadline', 'price_ore', 'rate_name', 'customer_note', 'internal_note', 'manual_email', 'manual_phone', 'external_payment' ) as $key ) {
 				$result[ $key ] = get_post_meta( $id, '_bil_rental_' . $key, true );
 			}
 		} else {
@@ -278,7 +303,7 @@ final class BIL_WP_Abilities {
 			return self::editorial_write( $input );
 		}
 		if ( 'rental-create' === $name ) {
-			$result = BIL_WP_Rental::create_manual( $input['kind'], $input['title'], $input['note'], BIL_WP_Rental::local_time( $input['start'] ), BIL_WP_Rental::local_time( $input['end'] ) );
+			$result = BIL_WP_Rental::create_manual( $input['kind'], $input['title'], $input['note'], BIL_WP_Rental::local_time( $input['start'] ), BIL_WP_Rental::local_time( $input['end'] ), array_diff_key( $input, array_flip( array( 'kind', 'title', 'note', 'start', 'end' ) ) ) );
 			return is_wp_error( $result ) ? $result : self::record( get_post( $result ) );
 		}
 		$id = $input['id'];
@@ -286,7 +311,7 @@ final class BIL_WP_Abilities {
 			return self::record( get_post( $id ) );
 		}
 		if ( 'rental-update' === $name ) {
-			$result = BIL_WP_Rental::update_note( $id, $input['note'] );
+			$result = BIL_WP_Rental::update_details( $id, array_diff_key( $input, array( 'id' => true ) ) );
 		} elseif ( 'rental-decide' === $name ) {
 			$result = BIL_WP_Rental::decide_and_notify( $id, $input['decision'] );
 		} elseif ( 'rental-cancel' === $name ) {
