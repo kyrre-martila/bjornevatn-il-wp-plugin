@@ -25,6 +25,20 @@ final class FoundationTest extends TestCase {
         $_REQUEST = [];
     }
 
+    public function test_bil_abilities_reject_non_bil_posts_and_anonymous_access(): void {
+        self::assertTrue(BIL_WP_Installer::install());
+        $id = wp_insert_post(['post_title' => 'Outside BIL', 'post_type' => 'post', 'post_status' => 'draft']);
+        try {
+            self::assertFalse(BIL_WP_Abilities::allowed('post-trash', ['id' => $id]));
+            self::assertFalse(BIL_WP_Abilities::allowed('post-update', ['id' => $id]));
+            wp_set_current_user(0);
+            self::assertFalse(BIL_WP_Abilities::allowed('posts-query', ['post_type' => 'bil_rental']));
+        } finally {
+            wp_set_current_user($this->admin);
+            wp_delete_post($id, true);
+        }
+    }
+
     public function test_clean_repeated_install_without_woocommerce(): void {
         self::assertFalse(class_exists('WooCommerce'));
         self::assertFalse(BIL_WP_Installer::ready());
