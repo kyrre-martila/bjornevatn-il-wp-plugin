@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.4 — 2026-12-28
+
+- Restore rental administration, settings tabs and booking action layout from PR #49 alongside customer communication from PR #50.
+
 ## 0.7.3 — 2026-12-28
 
 - Require a mobile number in native account registration and profile forms, using WooCommerce billing phone storage.
