@@ -28,11 +28,18 @@ final class EtchUserContactTest extends \PHPUnit\Framework\TestCase {
 	}
 
 	public function test_position_projection_only_includes_assigned_people_and_opted_in_contact(): void {
-		$term = wp_insert_term( 'Directory test ' . wp_generate_uuid4(), 'bil_position', array( 'parent' => get_term_by( 'slug', 'board', 'bil_position' )->term_id ) );
-		$this->assertIsArray( $term );
-		$term_id = (int) $term['term_id'];
-		$ids     = array();
+		// The integration bootstrap loads the plugin after WordPress init.
+		BIL_WP_Positions::register();
+		$this->assertTrue( taxonomy_exists( 'bil_position' ) );
+		$group = wp_insert_term( 'Directory group ' . wp_generate_uuid4(), 'bil_position' );
+		$this->assertIsArray( $group );
+		$group_id = (int) $group['term_id'];
+		$term_id  = 0;
+		$ids      = array();
 		try {
+			$term = wp_insert_term( 'Directory test ' . wp_generate_uuid4(), 'bil_position', array( 'parent' => $group_id ) );
+			$this->assertIsArray( $term );
+			$term_id = (int) $term['term_id'];
 			foreach ( array( 'Directory Alpha', 'Directory Beta', 'Unassigned' ) as $name ) {
 				$id = wp_insert_user(
 					array(
@@ -70,7 +77,10 @@ final class EtchUserContactTest extends \PHPUnit\Framework\TestCase {
 			foreach ( $ids as $id ) {
 				wp_delete_user( $id );
 			}
-			wp_delete_term( $term_id, 'bil_position' );
+			if ( $term_id > 0 ) {
+				wp_delete_term( $term_id, 'bil_position' );
+			}
+			wp_delete_term( $group_id, 'bil_position' );
 		}
 	}
 }
