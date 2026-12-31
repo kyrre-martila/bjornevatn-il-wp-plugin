@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.8 — 2026-12-31
+
+- Expose the assigned club-position holders to Etch term loops with a minimal public name and explicitly opted-in contact projection; omit placeholder email addresses.
+- Cover empty roles, multiple holders, assignment removal and contact privacy in the integration suite.
+
 ## 0.7.7 — 2026-12-29
 
 - Register manual rentals with contact details, agreed price and optional recorded external payment without creating WooCommerce orders.
