@@ -48,6 +48,7 @@ final class BIL_WP_Plugin {
 			BIL_WP_Scanner_Page::register();
 		}
 		add_filter( 'etch/dynamic_data/user', array( self::class, 'etch_user_contact' ), 10, 2 );
+		add_filter( 'etch/dynamic_data/term', array( self::class, 'etch_position_data' ), 10, 3 );
 		add_filter( 'woocommerce_get_breadcrumb', array( self::class, 'shop_breadcrumb' ) );
 		add_action(
 			'init',
@@ -73,6 +74,46 @@ final class BIL_WP_Plugin {
 			'phone'         => $user ? (string) get_user_meta( $user_id, 'bil_phone', true ) : '',
 			'email'         => $user ? sanitize_email( (string) get_user_meta( $user_id, 'bil_contact_email', true ) ) : '',
 		);
+		return $data;
+	}
+
+	/** Project assigned club position holders without exposing WordPress account details. */
+	public static function etch_position_data( array $data, int $term_id, string $taxonomy ): array {
+		if ( BIL_WP_Positions::TAXONOMY !== $taxonomy ) {
+			return $data;
+		}
+		$data['bil'] = array( 'people' => array() );
+		$term        = get_term( $term_id, $taxonomy );
+		if ( ! $term instanceof WP_Term || ! $term->parent ) {
+			return $data;
+		}
+
+		$ids = get_objects_in_term( $term_id, $taxonomy );
+		if ( is_wp_error( $ids ) || ! $ids ) {
+			return $data;
+		}
+		$users = get_users(
+			array(
+				'include' => array_map( 'intval', $ids ),
+				'number'  => 100,
+				'orderby' => 'display_name',
+				'order'   => 'ASC',
+				'fields'  => array( 'ID', 'display_name' ),
+			)
+		);
+		foreach ( $users as $user ) {
+			$contact = self::etch_user_contact( array(), (int) $user->ID )['bil'];
+			$email   = $contact['email'];
+			// Placeholder account/contact addresses must never appear in the directory.
+			if ( str_ends_with( strtolower( $email ), '.invalid' ) ) {
+				$email = '';
+			}
+			$data['bil']['people'][] = array(
+				'displayName' => sanitize_text_field( $user->display_name ),
+				'phone'       => sanitize_text_field( $contact['phone'] ),
+				'email'       => $email,
+			);
+		}
 		return $data;
 	}
 

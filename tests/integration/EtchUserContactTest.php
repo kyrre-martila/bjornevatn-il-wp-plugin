@@ -26,4 +26,51 @@ final class EtchUserContactTest extends \PHPUnit\Framework\TestCase {
 			wp_delete_user( $id );
 		}
 	}
+
+	public function test_position_projection_only_includes_assigned_people_and_opted_in_contact(): void {
+		$term = wp_insert_term( 'Directory test ' . wp_generate_uuid4(), 'bil_position', array( 'parent' => get_term_by( 'slug', 'board', 'bil_position' )->term_id ) );
+		$this->assertIsArray( $term );
+		$term_id = (int) $term['term_id'];
+		$ids     = array();
+		try {
+			foreach ( array( 'Directory Alpha', 'Directory Beta', 'Unassigned' ) as $name ) {
+				$id = wp_insert_user(
+					array(
+						'user_login'   => 'directory-' . wp_generate_uuid4(),
+						'user_pass'    => wp_generate_password(),
+						'user_email'   => wp_generate_uuid4() . '@example.invalid',
+						'display_name' => $name,
+					)
+				);
+				$this->assertIsInt( $id );
+				$ids[] = $id;
+			}
+			$base = array( 'name' => 'Test position' );
+			$this->assertSame( $base + array( 'bil' => array( 'people' => array() ) ), apply_filters( 'etch/dynamic_data/term', $base, $term_id, 'bil_position' ) );
+			$this->assertSame( $base, apply_filters( 'etch/dynamic_data/term', $base, $term_id, 'category' ) );
+			foreach ( array_slice( $ids, 0, 2 ) as $id ) {
+				$this->assertIsArray( wp_add_object_terms( $id, $term_id, 'bil_position' ) );
+				update_user_meta( $id, 'bil_phone', '+47 12345678' );
+				update_user_meta( $id, 'bil_contact_email', 'hidden@example.org' );
+			}
+			update_user_meta( $ids[1], 'bil_public_contact', '1' );
+			update_user_meta( $ids[1], 'bil_contact_email', 'fake@example.invalid' );
+			$expected = array(
+				array( 'displayName' => 'Directory Alpha', 'phone' => '', 'email' => '' ),
+				array( 'displayName' => 'Directory Beta', 'phone' => '+47 12345678', 'email' => '' ),
+			);
+			$this->assertSame( $expected, apply_filters( 'etch/dynamic_data/term', $base, $term_id, 'bil_position' )['bil']['people'] );
+			update_user_meta( $ids[1], 'bil_contact_email', 'approved@example.org' );
+			$expected[1]['email'] = 'approved@example.org';
+			$this->assertSame( $expected, apply_filters( 'etch/dynamic_data/term', $base, $term_id, 'bil_position' )['bil']['people'] );
+			wp_remove_object_terms( $ids[0], $term_id, 'bil_position' );
+			$this->assertSame( array( $expected[1] ), apply_filters( 'etch/dynamic_data/term', $base, $term_id, 'bil_position' )['bil']['people'] );
+		} finally {
+			require_once ABSPATH . 'wp-admin/includes/user.php';
+			foreach ( $ids as $id ) {
+				wp_delete_user( $id );
+			}
+			wp_delete_term( $term_id, 'bil_position' );
+		}
+	}
 }

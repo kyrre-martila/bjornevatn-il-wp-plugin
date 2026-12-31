@@ -44,7 +44,7 @@ Draft hero precedence: match override → associated club-team hero → club fal
 
 Sponsors use `bil_sponsor`, native title, content, featured image, publication status and `menu_order`. Optional website URL is stored as `bil_sponsor_url`. The `bil_sponsor_level` taxonomy starts with Generalsponsor, Hovedsponsor and Sponsor. Public lists query published sponsors and order by menu_order ASC, ID ASC. No agreement validity dates or private financial metadata are implemented.
 
-Club positions use the non-public hierarchical user taxonomy `bil_position`. Term relationships link existing users to positions; `bil_position_order` stores sibling ordering. WordPress access roles remain separate. Public contact projection is not implemented; do not expose raw user metadata in builder templates.
+Club positions use the non-public hierarchical user taxonomy `bil_position`. Term relationships link existing users to positions; `bil_position_order` stores sibling ordering. WordPress access roles remain separate. The Etch term dynamic-data filter provides `item.bil.people` for child positions: an array of `displayName`, `phone`, and `email`. Only assigned users are included; phone and email require explicit public-contact opt-in, and `.invalid` addresses are suppressed. Empty roles return an empty array. Never use raw account email or user metadata in builder templates. The taxonomy remains non-public and is not exposed through REST.
 
 ## Intended WordPress query and REST surfaces
 
